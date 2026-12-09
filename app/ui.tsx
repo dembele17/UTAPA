@@ -40,8 +40,10 @@ export function Tutorial({game,close,onStart}: {game:Game,close:()=>void,onStart
   </Sheet>;
 }
 
-export function Secret({name,title,children,animate,flip=false,headingLevel=1}: {
-  name:string,title:string,children:ReactNode,animate:boolean,flip?:boolean,headingLevel?:1|2;
+type HandoffProgress = {index:number; total:number; team?:boolean};
+
+export function Secret({name,title,children,animate,progress,flip=false,headingLevel=1}: {
+  name:string,title:string,children:ReactNode,animate:boolean,progress:HandoffProgress,flip?:boolean,headingLevel?:1|2;
 }) {
   const [open,setOpen] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -52,21 +54,23 @@ export function Secret({name,title,children,animate,flip=false,headingLevel=1}: 
   useEffect(()=>{
     function hide() { setOpen(false); }
     document.addEventListener('visibilitychange',hide);
-    window.addEventListener('pagehide',hide);
+    const events = ['pagehide','pageshow','popstate','hashchange'];
+    events.forEach(event=>window.addEventListener(event,hide));
     return ()=>{
       document.removeEventListener('visibilitychange',hide);
-      window.removeEventListener('pagehide',hide);
+      events.forEach(event=>window.removeEventListener(event,hide));
     };
   },[]);
+  const position = <span className="handoff-progress">{progress.index+1} / {progress.total}{progress.team ? '組' : '人'}</span>;
   if (!open) return <section ref={panel} className="secret panel">
     <span className="feature-icon"><LockKeyhole size={26}/></span>
-    <p className="eyebrow">秘密の受け渡し</p>
+    <div className="handoff-meta"><p className="eyebrow">秘密の受け渡し</p>{position}</div>
     <HandoffHeading className="secret-title" data-secret-heading tabIndex={-1}>{name} さん</HandoffHeading>
     <p>端末を受け取ったら、周りから画面を隠して開いてください。</p>
     <Primary onClick={()=>setOpen(true)}>{title} <ArrowRight size={17}/></Primary>
   </section>;
   return <motion.section ref={panel} className="secret panel" initial={animate ? (flip ? {rotateY:82,opacity:0} : {opacity:0}) : false} animate={{rotateY:0,opacity:1}}>
-    <p className="eyebrow"><LockKeyhole size={15}/> {name} さんだけに表示</p>
+    <div className="handoff-meta"><p className="eyebrow"><LockKeyhole size={15}/> {name} さんだけに表示</p>{position}</div>
     {children}
     <Button onClick={()=>setOpen(false)}>画面を隠す</Button>
   </motion.section>;

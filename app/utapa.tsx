@@ -15,6 +15,11 @@ import { Button, Heading, MicMark, Primary, Sheet, Toggle, Tutorial, gameIcons }
 
 const storageKey = 'utapa:v1';
 const secretPhases = ['roles','decide','predict','vote','runoff'];
+const phaseLabels: Record<Session['phase'],string> = {
+  songs:'歌唱と採点', totals:'ラウンドの合計', decide:'秘密の選択', reveal:'選択の公開',
+  song:'歌唱者と選曲', predict:'秘密予想', score:'歌唱と採点', result:'結果',
+  roles:'役職の受け渡し', sing:'リレー歌唱', discussion:'議論', vote:'秘密投票', runoff:'決選投票',
+};
 type Screen = 'home'|'play'|'points'|'settings'|'setup';
 type Confirmation = {title:string; body:string; action:()=>void};
 
@@ -260,6 +265,12 @@ export default function Utapa() {
         {fault==='corrupt' && <Button onClick={()=>setConfirmation({title:'保存データを初期化しますか？',body:'この端末のゲームと登録済みポイントを初期化します。',action:clearCorruption})}>初期化</Button>}
       </section> : <p className="loading" role="status">読み込み中…</p>)}
       {store && screen==='home' && <>
+        {game && <section className="resume">
+          <div><p className="eyebrow">進行中のゲーム</p><h2>{gameInfo[game.kind].name}</h2>
+            <p className="subtle">{phaseLabels[game.phase]}</p>
+          </div>
+          <Primary onClick={resumeGame}>再開する <ArrowRight size={18}/></Primary>
+        </section>}
         <section className="hero">
           <div className="hero-copy">
             <p className="eyebrow"><Sparkles size={15}/> KARAOKE PARTY GAME</p>
@@ -269,7 +280,6 @@ export default function Utapa() {
             <a className="button primary" href="#games"><Play size={17} fill="currentColor"/> ゲームを選ぶ</a>
           </div>
         </section>
-        {game && <section className="resume"><div><p className="eyebrow">進行中のゲーム</p><h2>{gameInfo[game.kind].name}</h2></div><Primary onClick={resumeGame}>再開する <ArrowRight size={18}/></Primary></section>}
         <section id="games" className="game-section">
           <div className="section-heading"><div><p className="eyebrow">GAME MODES</p><h2>ゲームを選ぶ</h2></div><span>スマホ1台でプレイ</span></div>
           <div className="game-grid">{games.map(game=>{

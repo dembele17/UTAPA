@@ -2,7 +2,7 @@
 
 import { ArrowRight, ChevronRight, Clock3, Dices, Mic2, RotateCcw, Shield, Swords, Trophy, Vote } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { categories, categoryNames, metricLabels } from '../lib/catalog';
 import { maxCustomCandidates, type Blackjack, type Mission, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
 import { unitLabel } from '../lib/player-labels';
@@ -48,6 +48,33 @@ export function beep() {
   oscillator.stop(context.currentTime+0.18);
 }
 
+function DrawResult({value,spinning,finish}: {value:string,spinning:boolean,finish:()=>void}) {
+  const [expanded,setExpanded] = useState(false);
+  const [clipped,setClipped] = useState(false);
+  const preview = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+
+  useEffect(()=>{
+    const element = preview.current;
+    if (!element || expanded) return;
+    const observer = new ResizeObserver(()=>{
+      setClipped(element.scrollHeight>element.clientHeight);
+    });
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[expanded]);
+
+  return <>
+    <motion.div role="status" className="draw" initial={spinning ? {rotateX:-280,scale:0.7,opacity:0.5} : false}
+      animate={{rotateX:0,scale:1,opacity:1}} transition={{duration:0.75,ease:'easeOut'}} onAnimationComplete={finish}>
+      <p id={id} ref={preview} className={expanded ? 'draw-full' : 'draw-preview'} tabIndex={expanded ? 0 : undefined}>{value}</p>
+    </motion.div>
+    {(clipped || expanded) && <Button aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}>
+      {expanded ? '候補の全文を閉じる' : '候補の全文を表示'}
+    </Button>}
+  </>;
+}
+
 export function RouletteBox({game,update,canDraw,animate}: {
   game:Blackjack|Prediction; update:(roulette:Roulette)=>void; canDraw:boolean; animate:boolean;
 }) {
@@ -88,7 +115,7 @@ export function RouletteBox({game,update,canDraw,animate}: {
           }}>候補を保存</Button>
         </div>
       </details>}
-      {result ? <motion.div role="status" className="draw" initial={spinning ? {rotateX:-280,scale:0.7,opacity:0.5} : false} animate={{rotateX:0,scale:1,opacity:1}} transition={{duration:0.75,ease:'easeOut'}} onAnimationComplete={()=>setSpinning(false)}>{result}</motion.div>
+      {result ? <DrawResult key={result} value={result} spinning={spinning} finish={()=>setSpinning(false)}/>
         : canDraw && <Button onClick={spin} disabled={!selection.length}><Dices size={18}/> 抽選する</Button>}
     </>}
   </section>;
@@ -110,7 +137,10 @@ function EndActions({home,replay,configure}: {home:()=>void,replay:()=>void,conf
 function Awards({game,labels,animate}: {game:Session,labels:ReadonlyMap<string,string>,animate:boolean}) {
   if (!game.credited) return <p className="subtle">ポイントOFFで確定した結果です。</p>;
   const points = resultPoints(game);
-  return <ul className="awards">{[...labels].filter(([id])=>points[id]).map(([id,label])=><li key={id}><span>{label}</span><PointsNumber amount={points[id]} animate={animate}/></li>)}</ul>;
+  return <ul className="awards">{[...labels].filter(([id])=>points[id]).map(([id,label])=><li key={id}>
+    <div>{label}{game.kind==='prediction' && <small>{points[id]>0 ? '誤差が最小のため' : '歌唱側が予想に参加して敗北したため'}</small>}</div>
+    <PointsNumber amount={points[id]} animate={animate}/>
+  </li>)}</ul>;
 }
 
 function BlackjackBoard({game,rows,labels,animate}: {game:Blackjack,rows:Blackjack['standings'],labels:ReadonlyMap<string,string>,animate:boolean}) {
@@ -148,6 +178,7 @@ export function BlackjackPlay({game,labels,update,animate,home,replay,configure}
         update({...game,scores,phase:more ? 'songs' : 'totals',turn:more ? game.turn+1 : game.turn,scoreInput:'',singer:''});
       }}>
         <ScoreField key={game.turn} value={game.scoreInput} change={scoreInput=>update({...game,scoreInput})}/>
+        {!game.config.targetMode && game.round===1 && game.turn===0 && <p className="score-example">例　87.352点 → 加算は7</p>}
         <p className="subtle">0〜100点、小数第3位まで入力できます。</p>
         <Primary type="submit" disabled={!valid}>採点を入力 <ArrowRight size={18}/></Primary>
       </form>
@@ -167,12 +198,13 @@ export function BlackjackPlay({game,labels,update,animate,home,replay,configure}
     const id = game.voters[game.cursor];
     const row = game.standings.find(row=>row.id===id)!;
     return <>
-      <BlackjackBoard game={game} labels={labels} rows={game.standings} animate={false}/>
-      <Secret key={`${game.round}:${game.cursor}`} name={name(id)} title="選択画面を開く" animate={animate}>
+      <Secret key={`${game.round}:${game.cursor}`} name={name(id)} title="選択画面を開く" animate={animate}
+        progress={{index:game.cursor,total:game.voters.length,team:game.config.team}}>
         <h1 data-secret-heading tabIndex={-1}>攻める？ 止まる？</h1><p>合計 {game.config.targetMode ? formatScore(row.total) : row.total} / {goal}</p>
         <div className="actions"><Primary onClick={()=>update(decide(game,'HIT'))}>HIT · 続ける</Primary><Button disabled={row.songs<game.config.minSongs} onClick={()=>update(decide(game,'STAND'))}>STAND · 止まる</Button></div>
         {row.songs<game.config.minSongs && <p className="subtle">最低 {game.config.minSongs} 曲に達するとSTANDできます。</p>}
       </Secret>
+      <BlackjackBoard game={game} labels={labels} rows={game.standings} animate={false}/>
     </>;
   }
   if (game.phase==='reveal') return <>
@@ -190,10 +222,12 @@ export function BlackjackPlay({game,labels,update,animate,home,replay,configure}
   </>;
 }
 
-function Guess({unit,animate,commit}: {unit:string,animate:boolean,commit:(guess:number)=>void}) {
+function Guess({unit,animate,progress,commit}: {
+  unit:string; animate:boolean; progress:{index:number;total:number;team:boolean}; commit:(guess:number)=>void;
+}) {
   const [input,setInput] = useState('');
   const amount = parseScore(input,1);
-  return <Secret name={unit} title="予想画面を開く" animate={animate}>
+  return <Secret name={unit} title="予想画面を開く" animate={animate} progress={progress}>
     <h1 data-secret-heading tabIndex={-1}>得点を予想する</h1>
     <form className="stack" onSubmit={e=>{e.preventDefault();if(amount!==null) commit(amount);}}>
       <ScoreField label="予想スコア" value={input} change={setInput} guess/>
@@ -216,7 +250,8 @@ export function PredictionPlay({game,labels,update,animate,home}: PlayProps<Pred
       <Primary onClick={()=>update(openPrediction(game,true))}>参加する</Primary><Button onClick={()=>update(openPrediction(game,false))}>参加しない</Button>
     </div></section>
   </>;
-  if (game.phase==='predict') return <Guess key={`${game.round}:${game.cursor}`} unit={name(game.voters[game.cursor])} animate={animate} commit={guess=>update(predict(game,guess))}/>;
+  if (game.phase==='predict') return <Guess key={`${game.round}:${game.cursor}`} unit={name(game.voters[game.cursor])} animate={animate}
+    progress={{index:game.cursor,total:game.voters.length,team:game.config.team}} commit={guess=>update(predict(game,guess))}/>;
   if (game.phase==='score') {
     const actual = parseScore(game.scoreInput);
     return <>
@@ -235,11 +270,13 @@ export function PredictionPlay({game,labels,update,animate,home}: PlayProps<Pred
   return <>
     <Confetti show={animate && winners.length>0}/>
     <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="予想結果" title={winners.length ? `${winners.map(row=>name(row.id)).join('・')} の勝利！` : '予想参加者なし'}/>
-      <p>実得点 <strong className="numeric">{formatScore(game.actual)}</strong></p><Awards game={game} labels={labels} animate={animate}/></div>
+      <p>実得点 <strong className="numeric">{formatScore(game.actual)}</strong></p>
+      <div className="actions"><Primary onClick={()=>update(nextPrediction(game))}>次の歌唱者 <ChevronRight size={18}/></Primary><Button onClick={home}>終了</Button></div>
+    </div>
+    <Awards game={game} labels={labels} animate={animate}/>
     <ol className="board">{ranking.map((row,index)=><motion.li key={row.id} initial={animate ? {opacity:0,x:-12} : false} animate={{opacity:1,x:0}} transition={{delay:animate ? index*0.065 : 0}}>
       <div><strong>{name(row.id)}</strong><small>{ranking.findIndex(entry=>entry.error===row.error)+1}位 · 予想 {formatScore(row.guess,1)}</small></div><span>誤差 {formatScore(row.error)}</span>
     </motion.li>)}</ol>
-    <div className="actions"><Primary onClick={()=>update(nextPrediction(game))}>次の歌唱者 <ChevronRight size={18}/></Primary><Button onClick={home}>終了</Button></div>
   </>;
 }
 
@@ -292,10 +329,16 @@ function Ballot({game,labels,update,animate}: PlayProps<Wolf>) {
   const [candidate,setCandidate] = useState('');
   const options = voteOptions(game);
   const name = (id:string)=>labels.get(id) ?? '';
-  return <Secret name={name(game.participants[game.cursor])} title="投票画面を開く" animate={animate} headingLevel={2}>
+  return <Secret name={name(game.participants[game.cursor])} title="投票画面を開く" animate={animate} headingLevel={2}
+    progress={{index:game.cursor,total:game.participants.length}}>
     <h2 className="secret-title" data-secret-heading tabIndex={-1}>{game.phase==='runoff' ? '処刑候補を選ぶ' : '投票先を選ぶ'}</h2>
-    {options.length ? <div className="choices">{options.map(id=><Button aria-pressed={candidate===id} key={id} onClick={()=>setCandidate(id)}>{name(id)}</Button>)}</div> : <p>選べる候補がいないため棄権になります。</p>}
-    <Primary disabled={options.length>0 && !candidate} onClick={()=>update(vote(game,candidate || null))}>{options.length ? '投票を確定' : '棄権を確定'}</Primary>
+    {options.length>0 && <div className="choices ballot-choices" role="group" aria-label="投票候補" tabIndex={0}>
+      {options.map(id=><Button aria-pressed={candidate===id} key={id} onClick={()=>setCandidate(id)}>{name(id)}</Button>)}
+    </div>}
+    <div className="stack ballot-controls">
+      <p role="status">{candidate ? `選択中 · ${name(candidate)}` : options.length ? '投票先を選んでください。' : '選べる候補がいないため棄権になります。'}</p>
+      <Primary disabled={options.length>0 && !candidate} onClick={()=>update(vote(game,candidate || null))}>{options.length ? '投票を確定' : '棄権を確定'}</Primary>
+    </div>
   </Secret>;
 }
 
@@ -306,7 +349,8 @@ export function WolfPlay(props: PlayProps<Wolf>) {
     const id=game.participants[game.cursor];
     const wolf=game.wolves.includes(id);
     const others=game.wolves.filter(player=>player!==id);
-    return <Secret key={game.cursor} name={name(id)} title="役職カードを開く" animate={animate} flip>
+    return <Secret key={game.cursor} name={name(id)} title="役職カードを開く" animate={animate} flip
+      progress={{index:game.cursor,total:game.participants.length}}>
       <span className="feature-icon">{wolf ? <Swords size={26}/> : <Shield size={26}/>}</span>
       <h1 data-secret-heading tabIndex={-1}>あなたは{wolf ? '人狼' : '市民'}</h1>
       <div className="mission"><p className="eyebrow">陣営ミッション</p><strong>{missionText(game.missions[wolf ? 'wolf' : 'citizen'])}</strong></div>
@@ -336,26 +380,43 @@ export function WolfPlay(props: PlayProps<Wolf>) {
   }
   if (game.phase==='discussion') return <Discussion {...{game,update,sound,animate}}/>;
   if (game.phase==='vote' || game.phase==='runoff') return <>
-    <Heading eyebrow={`${game.cursor+1} / ${game.participants.length} 人`} title={game.phase==='vote' ? '秘密投票' : '決選投票'}>
-      {game.phase==='runoff' && <p>候補 · {game.candidates.map(name).join('、')}</p>}
-    </Heading>
+    <Heading title={game.phase==='vote' ? '秘密投票' : '決選投票'}/>
+    {game.phase==='runoff' && <details className="subtle">
+      <summary>決選候補（{game.candidates.length}人）</summary>
+      <p>{game.candidates.map(name).join('、')}</p>
+    </details>}
     <Ballot key={`${game.phase}:${game.cursor}`} {...props}/>
   </>;
   const result = wolfResults(game);
+  const points = resultPoints(game);
   return <>
     <Confetti show={animate}/>
     <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="投票結果" title={result.caught ? '市民が人狼を見破った！' : '人狼が逃げ切った！'}/>
-      <p>処刑 · {game.executed.map(name).join('、') || 'なし'}</p><Awards {...{game,labels,animate}}/></div>
-    <div className="grid-pair">{(['citizen','wolf'] as const).map(side=><section className="panel stack" key={side}>
-      <h2>{side==='wolf' ? '人狼' : '市民'} · {result[side] ? 'ミッション達成' : '未達成'}</h2>
-      <p>{game.participants.filter(id=>game.wolves.includes(id)===(side==='wolf')).map(name).join('、')}</p>
-      <p>{missionText(game.missions[side])}</p><small>実測値 · {game.values[game.missions[side].metric]}</small>
-    </section>)}</div>
-    {game.ballots.map((ballots,index)=><section className="panel stack" key={index}>
-      <h2><Vote size={18}/> {index===0 ? '初回投票' : '決選投票'}</h2>
-      <p>{Object.entries(voteCounts(ballots)).map(([id,count])=>`${name(id)} ${count}票`).join(' · ')}</p>
-      <ul className="awards">{ballots.map((id,i)=><li key={game.participants[i]}><span>{name(game.participants[i])}</span><span>{id ? name(id) : '棄権'}</span></li>)}</ul>
-    </section>)}
+      {game.executed.length>4 ? <details>
+        <summary>処刑 · {game.executed.length===game.participants.length ? '全員 ' : ''}{game.executed.length}人</summary>
+        <p>{game.executed.map(name).join('、')}</p>
+      </details> : <p>処刑 · {game.executed.map(name).join('、') || 'なし'}</p>}
+      {!game.credited && <p className="subtle">ポイントOFFで確定した結果です。</p>}
+    </div>
+    <div className="grid-pair">{(['citizen','wolf'] as const).map(side=>{
+      const members=game.participants.filter(id=>game.wolves.includes(id)===(side==='wolf'));
+      return <section className="panel stack faction-result" key={side}>
+        <h2>{side==='wolf' ? '人狼' : '市民'} · {result[side] ? 'ミッション達成' : '未達成'}</h2>
+        {game.credited && <p className="faction-points">1人あたり <PointsNumber amount={points[members[0]] ?? 0} animate={animate}/></p>}
+        <p>{missionText(game.missions[side])}</p><small>実測値 · {game.values[game.missions[side].metric]}</small>
+        {members.length>4 ? <details className="subtle">
+          <summary>{members.length}人の名前</summary><p>{members.map(name).join('、')}</p>
+        </details> : <p className="subtle">{members.map(name).join('、')}</p>}
+      </section>;
+    })}</div>
     <EndActions {...{home,replay,configure}}/>
+    {game.ballots.length>0 && <details className="panel vote-details">
+      <summary><Vote size={18}/> 投票の内訳</summary>
+      <div className="stack">{game.ballots.map((ballots,index)=><section className="stack" key={index}>
+        <h2>{index===0 ? '初回投票' : '決選投票'}</h2>
+        <p>{Object.entries(voteCounts(ballots)).map(([id,count])=>`${name(id)} ${count}票`).join(' · ')}</p>
+        <ul className="awards">{ballots.map((id,i)=><li key={game.participants[i]}><span>{name(game.participants[i])}</span><span>{id ? name(id) : '棄権'}</span></li>)}</ul>
+      </section>)}</div>
+    </details>}
   </>;
 }
