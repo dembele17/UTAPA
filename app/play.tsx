@@ -2,9 +2,10 @@
 
 import { ArrowRight, ChevronRight, Clock3, Dices, Mic2, RotateCcw, Shield, Swords, Trophy, Vote } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { categories, categoryNames, metricLabels } from '../lib/catalog';
-import { type Blackjack, type Mission, type Player, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
+import { maxCustomCandidates, type Blackjack, type Mission, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
+import { unitLabel } from '../lib/player-labels';
 import {
   active, beginDecisions, decide, draw, finishBlackjack, formatScore, nextPrediction, openPrediction, parseInteger, parseScore,
   predict, predictionRanking, resultPoints, rouletteKey, tallyBlackjack, target, vote, voteCounts, voteOptions, wolfResults,
@@ -12,7 +13,7 @@ import {
 import { Button, Confetti, Heading, PointsNumber, Primary, ScoreField, Secret, Toggle } from './ui';
 
 type PlayProps<T extends Session> = {
-  game:T; players:Player[]; update:(game:T)=>void; animate:boolean; sound:boolean;
+  game:T; labels:ReadonlyMap<string,string>; update:(game:T)=>void; animate:boolean; sound:boolean;
   home:()=>void; replay:()=>void; configure:()=>void;
 };
 
@@ -56,6 +57,8 @@ export function RouletteBox({game,update,canDraw,animate}: {
   const [custom,setCustom] = useState(roulette.custom.join('\n'));
   const [spinning,setSpinning] = useState(false);
   const entries = [...new Set(custom.split('\n').map(line=>line.trim()).filter(Boolean))];
+  const customCountId = useId();
+  const tooMany = entries.length>maxCustomCandidates;
   const selection = roulette.category==='カスタム' ? roulette.custom : categories[roulette.category];
   function spin() {
     if (!canDraw || result || !selection.length) return;
@@ -69,19 +72,33 @@ export function RouletteBox({game,update,canDraw,animate}: {
         <label className="field">カテゴリ<select value={roulette.category} onChange={e=>update({...roulette,category:e.target.value as Roulette['category']})}>{categoryNames.map(name=><option key={name}>{name}</option>)}</select></label>
         {game.kind==='blackjack' && <label className="field">抽選単位<select value={roulette.mode} disabled={lockMode} onChange={e=>update({...roulette,mode:e.target.value as Roulette['mode']})}><option value="singer">歌唱者ごと</option><option value="round">ラウンドごと</option></select></label>}
       </div>
-      {roulette.category==='カスタム' && <details><summary>カスタム候補を編集</summary><label className="field">1行に1候補<textarea value={custom} onChange={e=>setCustom(e.target.value)} maxLength={10000}/></label><Button onClick={()=>update({...roulette,custom:entries.slice(0,100)})}>候補を保存</Button></details>}
+      {roulette.category==='カスタム' && <details>
+        <summary>カスタム候補を編集</summary>
+        <div className="stack">
+          <label className="field">1行に1候補<textarea value={custom} onChange={e=>setCustom(e.target.value)} maxLength={10000}
+            aria-invalid={tooMany || undefined} aria-describedby={customCountId}/></label>
+          <p id={customCountId} className={tooMany ? 'subtle field-error' : 'subtle'}>
+            有効な候補 {entries.length} / 最大 {maxCustomCandidates} 件
+            {tooMany && '。候補を減らしてください。'}
+          </p>
+          <Button disabled={tooMany} onClick={()=>{
+            setCustom(entries.join('\n'));
+            update({...roulette,custom:entries});
+          }}>候補を保存</Button>
+        </div>
+      </details>}
       {result ? <motion.div role="status" className="draw" initial={spinning ? {rotateX:-280,scale:0.7,opacity:0.5} : false} animate={{rotateX:0,scale:1,opacity:1}} transition={{duration:0.75,ease:'easeOut'}} onAnimationComplete={()=>setSpinning(false)}>{result}</motion.div>
         : canDraw && <Button onClick={spin} disabled={!selection.length}><Dices size={18}/> 抽選する</Button>}
     </>}
   </section>;
 }
 
-function Singer({unit,players,current,change}: {
-  unit:Session['units'][number]; players:Player[]; current:string; change?:(id:string)=>void;
+function Singer({unit,labels,current,change}: {
+  unit:Session['units'][number]; labels:ReadonlyMap<string,string>; current:string; change?:(id:string)=>void;
 }) {
-  const label = (id:string)=>players.find(player=>player.id===id)?.name ?? '';
-  return <div className="singer"><span className="feature-icon"><Mic2 size={24}/></span><div><p className="eyebrow">歌唱者</p><h2>{unit.name}</h2>
-    {unit.members.length>1 && (change ? <label className="field">マイクを担当する人<select value={current} onChange={e=>change(e.target.value)}>{unit.members.map(id=><option key={id} value={id}>{label(id)}</option>)}</select></label> : <p>{label(current)}</p>)}
+  const label = (id:string)=>labels.get(id) ?? '';
+  return <div className="singer"><span className="feature-icon"><Mic2 size={24}/></span><div><p className="eyebrow">歌唱者</p><h2>{unitLabel(unit,labels)}</h2>
+    {unit.id!==unit.members[0] && (change && unit.members.length>1 ? <label className="field">マイクを担当する人<select value={current} onChange={e=>change(e.target.value)}>{unit.members.map(id=><option key={id} value={id}>{label(id)}</option>)}</select></label> : <p>{label(current)}</p>)}
   </div></div>;
 }
 
@@ -89,28 +106,28 @@ function EndActions({home,replay,configure}: {home:()=>void,replay:()=>void,conf
   return <div className="actions result-actions"><Primary onClick={replay}><RotateCcw size={18}/> 再戦</Primary><Button onClick={configure}>設定変更</Button><Button onClick={home}>ホーム</Button></div>;
 }
 
-function Awards({game,players,animate}: {game:Session,players:Player[],animate:boolean}) {
+function Awards({game,labels,animate}: {game:Session,labels:ReadonlyMap<string,string>,animate:boolean}) {
   if (!game.credited) return <p className="subtle">ポイントOFFで確定した結果です。</p>;
   const points = resultPoints(game);
-  return <ul className="awards">{players.filter(p=>points[p.id]).map(player=><li key={player.id}><span>{player.name}</span><PointsNumber amount={points[player.id]} animate={animate}/></li>)}</ul>;
+  return <ul className="awards">{[...labels].filter(([id])=>points[id]).map(([id,label])=><li key={id}><span>{label}</span><PointsNumber amount={points[id]} animate={animate}/></li>)}</ul>;
 }
 
-function BlackjackBoard({game,rows,animate}: {game:Blackjack,rows:Blackjack['standings'],animate:boolean}) {
+function BlackjackBoard({game,rows,labels,animate}: {game:Blackjack,rows:Blackjack['standings'],labels:ReadonlyMap<string,string>,animate:boolean}) {
   return <ul className="board">{rows.map(row=>{
     const exact = row.total===target(game);
     const state = exact ? '完全一致' : row.status;
     return <li key={row.id} className={`${exact ? 'exact' : row.status.toLowerCase()} ${animate ? '' : 'still'}`}>
-      <div><strong>{game.units.find(unit=>unit.id===row.id)?.name}</strong><small>{row.songs} 曲</small></div>
+      <div><strong>{unitLabel(game.units.find(unit=>unit.id===row.id),labels)}</strong><small>{row.songs} 曲</small></div>
       <span className="numeric">{game.config.targetMode ? formatScore(row.total) : row.total}</span><span className="state">{state}</span>
     </li>;
   })}</ul>;
 }
 
-export function BlackjackPlay({game,players,update,animate,home,replay,configure}: PlayProps<Blackjack>) {
+export function BlackjackPlay({game,labels,update,animate,home,replay,configure}: PlayProps<Blackjack>) {
   const round = `ラウンド ${game.round}`;
   const goal = game.config.targetMode ? formatScore(target(game)) : target(game);
   const status = active(game);
-  const name = (id:string)=>game.units.find(unit=>unit.id===id)?.name ?? '';
+  const name = (id:string)=>unitLabel(game.units.find(unit=>unit.id===id),labels);
   const roulette = game.phase !== 'result' && <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='songs'} animate={animate} update={roulette=>update({...game,roulette})}/>;
   if (game.phase==='songs') {
     const current = status[game.turn];
@@ -119,7 +136,7 @@ export function BlackjackPlay({game,players,update,animate,home,replay,configure
     const valid = parseScore(game.scoreInput)!==null;
     return <>
       <Heading eyebrow={`${round} · ${game.turn+1}/${status.length}`} title="歌唱と採点"><p className="subtle">目標 {goal} · 最低 {game.config.minSongs} 曲</p></Heading>
-      <section className="panel"><Singer unit={unit} players={players} current={singer} change={game.config.rotation ? undefined : singer=>update({...game,singer})}/></section>
+      <section className="panel"><Singer unit={unit} labels={labels} current={singer} change={game.config.rotation ? undefined : singer=>update({...game,singer})}/></section>
       {roulette}
       <form className="panel stack" onSubmit={e=>{
         e.preventDefault();
@@ -129,7 +146,7 @@ export function BlackjackPlay({game,players,update,animate,home,replay,configure
         const more = game.turn+1<status.length;
         update({...game,scores,phase:more ? 'songs' : 'totals',turn:more ? game.turn+1 : game.turn,scoreInput:'',singer:''});
       }}>
-        <ScoreField value={game.scoreInput} change={scoreInput=>update({...game,scoreInput})}/>
+        <ScoreField key={game.turn} value={game.scoreInput} change={scoreInput=>update({...game,scoreInput})}/>
         <p className="subtle">0〜100点、小数第3位まで入力できます。</p>
         <Primary type="submit" disabled={!valid}>採点を入力 <ArrowRight size={18}/></Primary>
       </form>
@@ -139,7 +156,7 @@ export function BlackjackPlay({game,players,update,animate,home,replay,configure
     const valid = status.every((_,index)=>parseScore(game.scores[index] ?? '')!==null);
     return <>
       <Heading eyebrow={round} title="ラウンドの合計"><p className="subtle">目標 {goal} · 秘密選択を始める前に採点を修正できます。</p></Heading>
-      {valid && <BlackjackBoard game={game} rows={tallyBlackjack(game)} animate={animate}/>}
+      {valid && <BlackjackBoard game={game} labels={labels} rows={tallyBlackjack(game)} animate={animate}/>}
       <details className="panel"><summary>採点を修正</summary><div className="stack">{status.map((row,index)=><ScoreField key={row.id} label={name(row.id)} value={game.scores[index]} change={value=>update({...game,scores:game.scores.map((score,i)=>i===index ? value : score)})}/>)}</div></details>
       {roulette}
       <Primary disabled={!valid} onClick={()=>update(beginDecisions(game))}>採点を確定し、秘密選択へ <ArrowRight size={17}/></Primary>
@@ -149,9 +166,9 @@ export function BlackjackPlay({game,players,update,animate,home,replay,configure
     const id = game.voters[game.cursor];
     const row = game.standings.find(row=>row.id===id)!;
     return <>
-      <BlackjackBoard game={game} rows={game.standings} animate={false}/>
+      <BlackjackBoard game={game} labels={labels} rows={game.standings} animate={false}/>
       <Secret key={`${game.round}:${game.cursor}`} name={name(id)} title="選択画面を開く" animate={animate}>
-        <h1>攻める？ 止まる？</h1><p>合計 {game.config.targetMode ? formatScore(row.total) : row.total} / {goal}</p>
+        <h1 data-secret-heading tabIndex={-1}>攻める？ 止まる？</h1><p>合計 {game.config.targetMode ? formatScore(row.total) : row.total} / {goal}</p>
         <div className="actions"><Primary onClick={()=>update(decide(game,'HIT'))}>HIT · 続ける</Primary><Button disabled={row.songs<game.config.minSongs} onClick={()=>update(decide(game,'STAND'))}>STAND · 止まる</Button></div>
         {row.songs<game.config.minSongs && <p className="subtle">最低 {game.config.minSongs} 曲に達するとSTANDできます。</p>}
       </Secret>
@@ -159,15 +176,15 @@ export function BlackjackPlay({game,players,update,animate,home,replay,configure
   }
   if (game.phase==='reveal') return <>
     <Heading eyebrow={round} title="選択を公開"><p className="subtle">目標 {goal}</p></Heading>
-    <BlackjackBoard game={game} rows={game.standings} animate={animate}/>
+    <BlackjackBoard game={game} labels={labels} rows={game.standings} animate={animate}/>
     {roulette}
     <Primary onClick={()=>update(finishBlackjack(game))}>{finishBlackjack(game).phase==='result' ? '結果を見る' : '次のラウンド'} <ArrowRight size={18}/></Primary>
   </>;
   return <>
     <Confetti show={animate && game.winners.length>0}/>
     <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="結果" title={game.winners.length ? `${game.winners.map(name).join('・')} の勝利！` : '全員BUST'} />
-      {!game.winners.length && <p>今回は勝者なし。</p>}<Awards game={game} players={players} animate={animate}/></div>
-    <BlackjackBoard game={game} rows={game.standings} animate={false}/>
+      {!game.winners.length && <p>今回は勝者なし。</p>}<Awards game={game} labels={labels} animate={animate}/></div>
+    <BlackjackBoard game={game} labels={labels} rows={game.standings} animate={false}/>
     <EndActions {...{home,replay,configure}}/>
   </>;
 }
@@ -176,7 +193,7 @@ function Guess({unit,animate,commit}: {unit:string,animate:boolean,commit:(guess
   const [input,setInput] = useState('');
   const amount = parseScore(input,1);
   return <Secret name={unit} title="予想画面を開く" animate={animate}>
-    <h1>得点を予想する</h1>
+    <h1 data-secret-heading tabIndex={-1}>得点を予想する</h1>
     <form className="stack" onSubmit={e=>{e.preventDefault();if(amount!==null) commit(amount);}}>
       <ScoreField label="予想スコア" value={input} change={setInput} guess/>
       <p className="subtle">0〜100点、小数第1位まで</p>
@@ -185,25 +202,25 @@ function Guess({unit,animate,commit}: {unit:string,animate:boolean,commit:(guess
   </Secret>;
 }
 
-export function PredictionPlay({game,players,update,animate,home}: PlayProps<Prediction>) {
+export function PredictionPlay({game,labels,update,animate,home}: PlayProps<Prediction>) {
   const unit = game.units[game.turn];
   const singer = game.singer || unit.members[0];
-  const playName = (id:string)=>game.units.find(unit=>unit.id===id)?.name ?? '';
+  const name = (id:string)=>unitLabel(game.units.find(unit=>unit.id===id),labels);
   const roulette = <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='song'} animate={animate} update={roulette=>update({...game,roulette})}/>;
   if (game.phase==='song') return <>
     <Heading eyebrow={`第 ${game.round} 曲`} title="歌唱者と選曲"/>
-    <section className="panel"><Singer unit={unit} players={players} current={singer} change={singer=>update({...game,singer})}/></section>
+    <section className="panel"><Singer unit={unit} labels={labels} current={singer} change={singer=>update({...game,singer})}/></section>
     {roulette}
     <section className="panel stack"><h2>歌唱者も予想しますか？</h2><p className="subtle">参加して負けると −3 pt。予想は歌う前に行います。</p><div className="actions">
       <Primary onClick={()=>update(openPrediction(game,true))}>参加する</Primary><Button onClick={()=>update(openPrediction(game,false))}>参加しない</Button>
     </div></section>
   </>;
-  if (game.phase==='predict') return <Guess key={`${game.round}:${game.cursor}`} unit={playName(game.voters[game.cursor])} animate={animate} commit={guess=>update(predict(game,guess))}/>;
+  if (game.phase==='predict') return <Guess key={`${game.round}:${game.cursor}`} unit={name(game.voters[game.cursor])} animate={animate} commit={guess=>update(predict(game,guess))}/>;
   if (game.phase==='score') {
     const actual = parseScore(game.scoreInput);
     return <>
       <Heading eyebrow={`第 ${game.round} 曲`} title="歌唱と採点"><p className="subtle">歌い終わったら実得点を入力してください。</p></Heading>
-      <section className="panel"><Singer unit={unit} players={players} current={singer}/></section>
+      <section className="panel"><Singer unit={unit} labels={labels} current={singer}/></section>
       {roulette}
       <form className="panel stack" onSubmit={e=>{e.preventDefault();if(actual!==null) update({...game,actual,phase:'result'});}}>
         <ScoreField value={game.scoreInput} change={scoreInput=>update({...game,scoreInput})}/>
@@ -216,10 +233,10 @@ export function PredictionPlay({game,players,update,animate,home}: PlayProps<Pre
   const winners = ranking.filter(row=>row.error===ranking[0].error);
   return <>
     <Confetti show={animate && winners.length>0}/>
-    <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="予想結果" title={winners.length ? `${winners.map(row=>playName(row.id)).join('・')} の勝利！` : '予想参加者なし'}/>
-      <p>実得点 <strong className="numeric">{formatScore(game.actual)}</strong></p><Awards game={game} players={players} animate={animate}/></div>
+    <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="予想結果" title={winners.length ? `${winners.map(row=>name(row.id)).join('・')} の勝利！` : '予想参加者なし'}/>
+      <p>実得点 <strong className="numeric">{formatScore(game.actual)}</strong></p><Awards game={game} labels={labels} animate={animate}/></div>
     <ol className="board">{ranking.map((row,index)=><motion.li key={row.id} initial={animate ? {opacity:0,x:-12} : false} animate={{opacity:1,x:0}} transition={{delay:animate ? index*0.065 : 0}}>
-      <div><strong>{playName(row.id)}</strong><small>{ranking.findIndex(entry=>entry.error===row.error)+1}位 · 予想 {formatScore(row.guess,1)}</small></div><span>誤差 {formatScore(row.error)}</span>
+      <div><strong>{name(row.id)}</strong><small>{ranking.findIndex(entry=>entry.error===row.error)+1}位 · 予想 {formatScore(row.guess,1)}</small></div><span>誤差 {formatScore(row.error)}</span>
     </motion.li>)}</ol>
     <div className="actions"><Primary onClick={()=>update(nextPrediction(game))}>次の歌唱者 <ChevronRight size={18}/></Primary><Button onClick={home}>終了</Button></div>
   </>;
@@ -270,27 +287,27 @@ function Discussion({game,update,sound,animate}: {game:Wolf,update:(game:Wolf)=>
   </>;
 }
 
-function Ballot({game,players,update,animate}: PlayProps<Wolf>) {
+function Ballot({game,labels,update,animate}: PlayProps<Wolf>) {
   const [candidate,setCandidate] = useState('');
   const options = voteOptions(game);
-  const name = (id:string)=>players.find(p=>p.id===id)?.name ?? '';
-  return <Secret name={name(game.participants[game.cursor])} title="投票画面を開く" animate={animate}>
-    <h1>{game.phase==='runoff' ? '決選投票' : '秘密投票'}</h1>
+  const name = (id:string)=>labels.get(id) ?? '';
+  return <Secret name={name(game.participants[game.cursor])} title="投票画面を開く" animate={animate} headingLevel={2}>
+    <h2 className="secret-title" data-secret-heading tabIndex={-1}>{game.phase==='runoff' ? '処刑候補を選ぶ' : '投票先を選ぶ'}</h2>
     {options.length ? <div className="choices">{options.map(id=><Button aria-pressed={candidate===id} key={id} onClick={()=>setCandidate(id)}>{name(id)}</Button>)}</div> : <p>選べる候補がいないため棄権になります。</p>}
     <Primary disabled={options.length>0 && !candidate} onClick={()=>update(vote(game,candidate || null))}>{options.length ? '投票を確定' : '棄権を確定'}</Primary>
   </Secret>;
 }
 
 export function WolfPlay(props: PlayProps<Wolf>) {
-  const {game,players,update,animate,sound,home,replay,configure} = props;
-  const name = (id:string)=>players.find(p=>p.id===id)?.name ?? '';
+  const {game,labels,update,animate,sound,home,replay,configure} = props;
+  const name = (id:string)=>labels.get(id) ?? '';
   if (game.phase==='roles') {
     const id=game.participants[game.cursor];
     const wolf=game.wolves.includes(id);
     const others=game.wolves.filter(player=>player!==id);
     return <Secret key={game.cursor} name={name(id)} title="役職カードを開く" animate={animate} flip>
       <span className="feature-icon">{wolf ? <Swords size={26}/> : <Shield size={26}/>}</span>
-      <h1>あなたは{wolf ? '人狼' : '市民'}</h1>
+      <h1 data-secret-heading tabIndex={-1}>あなたは{wolf ? '人狼' : '市民'}</h1>
       <div className="mission"><p className="eyebrow">陣営ミッション</p><strong>{missionText(game.missions[wolf ? 'wolf' : 'citizen'])}</strong></div>
       {wolf && others.length>0 && <p>仲間 · {others.map(name).join('、')}</p>}
       <Primary onClick={()=>{
@@ -327,7 +344,7 @@ export function WolfPlay(props: PlayProps<Wolf>) {
   return <>
     <Confetti show={animate}/>
     <div className="panel celebration"><Trophy size={32}/><Heading eyebrow="投票結果" title={result.caught ? '市民が人狼を見破った！' : '人狼が逃げ切った！'}/>
-      <p>処刑 · {game.executed.map(name).join('、') || 'なし'}</p><Awards {...{game,players,animate}}/></div>
+      <p>処刑 · {game.executed.map(name).join('、') || 'なし'}</p><Awards {...{game,labels,animate}}/></div>
     <div className="grid-pair">{(['citizen','wolf'] as const).map(side=><section className="panel stack" key={side}>
       <h2>{side==='wolf' ? '人狼' : '市民'} · {result[side] ? 'ミッション達成' : '未達成'}</h2>
       <p>{game.participants.filter(id=>game.wolves.includes(id)===(side==='wolf')).map(name).join('、')}</p>

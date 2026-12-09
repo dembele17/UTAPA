@@ -20,15 +20,18 @@ async function cacheShell() {
 
 self.addEventListener('install', event => {
   event.waitUntil(cacheShell().catch(async error=>{
-    await caches.delete(cacheName);
+    // A failed install must not remove a complete shell for a previously installed version.
+    if (!await caches.match(readyKey,{cacheName})) await caches.delete(cacheName);
     throw error;
   }));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async ()=>{
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(key=>key.startsWith(prefix) && key!==cacheName).map(key=>caches.delete(key)));
+    if (await cachedShell()) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(key=>key.startsWith(prefix) && key!==cacheName).map(key=>caches.delete(key)));
+    }
     await self.clients.claim();
   })());
 });
@@ -40,19 +43,30 @@ self.addEventListener('fetch', event => {
   if (request.mode==='navigate' && url.pathname==='/') {
     event.respondWith((async ()=>{
       try {
-        const page = await fetch(request);
+        const page = await fetch(request,{cache:'no-cache'});
         if (page.ok) return page;
       } catch { /* Use the complete cached build when the connection fails. */ }
-      const cache = await caches.open(cacheName);
-      return await cache.match('/') || new Response('オンラインに接続してウタパ！を開いてください。',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
+      const shell = await cachedShell();
+      return shell || new Response('オンラインに接続してウタパ！を開いてください。',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
     })());
   } else if (url.pathname.startsWith('/_next/static/') || essential.includes(url.pathname)) {
     event.respondWith((async ()=>{
-      const cache = await caches.open(cacheName);
-      return await cache.match(request) || fetch(request);
+      return await caches.match(request,{cacheName}) || fetch(request);
     })());
   }
 });
+
+async function cachedShell() {
+  try {
+    const marker = await caches.match(readyKey,{cacheName});
+    const assets = marker ? await marker.json() : null;
+    if (!Array.isArray(assets) || !assets.includes('/')) return undefined;
+    const cached = await Promise.all(assets.map(asset=>caches.match(asset,{cacheName})));
+    return cached.every(response=>response?.ok) ? cached[assets.indexOf('/')] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 self.addEventListener('message', event => {
   if (event.data!=='repair' || !event.ports[0]) return;

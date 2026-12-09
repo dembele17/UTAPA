@@ -2,25 +2,29 @@
 
 import { ArrowLeft, ArrowRight, ChevronRight, CircleHelp, House, Play, Settings2, Sparkles, Trophy, UserPlus, Users, WifiOff } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { gameInfo, games, type Game } from '../lib/catalog';
 import { newId } from '../lib/id';
-import { decode, type Session, type Store } from '../lib/model';
+import { decode, encode, type Session, type Store } from '../lib/model';
+import { playerLabels } from '../lib/player-labels';
 import { saveGame, startGame } from '../lib/rules';
 import { BlackjackPlay, PredictionPlay, RouletteBox, WolfPlay, beep, prepareSound } from './play';
 import Setup from './setup';
+import { useOffline } from './use-offline';
 import { Button, Heading, MicMark, Primary, Sheet, Toggle, Tutorial, gameIcons } from './ui';
 
 const storageKey = 'utapa:v1';
 type Screen = 'home'|'play'|'points'|'settings'|'setup';
 type Confirmation = {title:string; body:string; action:()=>void};
 
-async function offlineReady(version:string | null) {
-  const cache = await caches.open('utapa-shell-'+version);
-  const marker = await cache.match('/__utapa_ready__');
-  const assets: string[] = marker ? await marker.json() : [];
-  return assets.length>0 && (await Promise.all(assets.map(asset=>cache.match(asset)))).every(Boolean);
-}
+const offlineMessages = {
+  loading:'必要なファイルを準備中です。',
+  ready:'オフラインで遊べます。',
+  unavailable:'オフラインの準備ができていません。オンライン接続を確認して、ファイルを再取得してください。',
+  unsupported:'この環境ではオフライン機能を利用できません。',
+  'update-ready':'更新待ちです。現在オフラインで開くと、以前のバージョンが起動します。すべてのタブを閉じて、オンラインで開き直してください。',
+  'update-missing':'更新待ちです。オフライン用ファイルが不足しています。すべてのタブを閉じて、オンラインで開き直してください。',
+};
 
 export default function Utapa() {
   const [store,setStore] = useState<Store | null>(null);
@@ -32,8 +36,7 @@ export default function Utapa() {
   const [confirmation,setConfirmation] = useState<Confirmation>();
   const [notice,setNotice] = useState('');
   const [fault,setFault] = useState<'corrupt'|'storage'|null>(null);
-  const [repairing,setRepairing] = useState(false);
-  const [pwa,setPwa] = useState<'loading'|'ready'|'unavailable'>('loading');
+  const offline = useOffline(screen==='settings');
   const [name,setName] = useState('');
   const handle = useRef<Store | null>(null);
   const queue = useRef(Promise.resolve());
@@ -41,6 +44,8 @@ export default function Utapa() {
   const systemReduced = useReducedMotion();
   const phase = store?.game?.phase;
   const cursor = store?.game?.cursor;
+  const players = store?.players;
+  const labels = useMemo(()=>playerLabels(players ?? []),[players]);
 
   useEffect(()=>{
     function load() {
@@ -80,37 +85,12 @@ export default function Utapa() {
   },[]);
 
   useEffect(()=>{
-    if (process.env.NODE_ENV!=='production' || !('serviceWorker' in navigator)) {
-      const frame = requestAnimationFrame(()=>setPwa('unavailable'));
-      return ()=>cancelAnimationFrame(frame);
-    }
-    let mounted=true;
-    const verify = async () => {
-      try {
-        const controller = navigator.serviceWorker.controller;
-        if (!controller) return;
-        const version = new URL(controller.scriptURL).searchParams.get('v');
-        const ready = await offlineReady(version);
-        if (mounted) setPwa(ready ? 'ready' : 'unavailable');
-      } catch {
-        if (mounted) setPwa('unavailable');
-      }
-    };
-    navigator.serviceWorker.addEventListener('controllerchange',verify);
-    void navigator.serviceWorker.register('/sw.js?v='+process.env.NEXT_PUBLIC_CACHE_VERSION).then(registration=>{
-      if (registration.active) void verify();
-      return navigator.serviceWorker.ready.then(verify);
-    }).catch(()=>{if(mounted) setPwa('unavailable');});
-    return ()=>{
-      mounted=false;
-      navigator.serviceWorker.removeEventListener('controllerchange',verify);
-    };
-  },[]);
-
-  useEffect(()=>{
     const frame = requestAnimationFrame(()=>{
       window.scrollTo({top:0,behavior:'instant'});
-      if (screen==='play' && !document.querySelector('dialog[open]')) document.querySelector<HTMLElement>('main h1')?.focus({preventScroll:true});
+      if (screen==='play' && !document.querySelector('dialog[open]')) {
+        const heading = document.querySelector<HTMLElement>('main [data-secret-heading]') ?? document.querySelector<HTMLElement>('main h1');
+        heading?.focus({preventScroll:true});
+      }
     });
     return ()=>cancelAnimationFrame(frame);
   },[screen,store?.game?.id,phase,cursor]);
@@ -137,7 +117,7 @@ export default function Utapa() {
         setNotice('別のタブで保存が更新されたため、最新の状態を表示しました。');
         return;
       }
-      localStorage.setItem(storageKey,JSON.stringify(next));
+      localStorage.setItem(storageKey,encode(next));
       if (afterSave) {
         if (handle.current===next) setStore(next);
         setSaving(false);
@@ -167,14 +147,9 @@ export default function Utapa() {
   function navigate(destination:Screen) {
     if (saving) return;
     setNotice('');
-    if (screen==='play' && store?.game) {
-      if (destination==='settings' || destination==='points') {
-        setScreen(destination);
-        return;
-      }
+    if (destination==='home' && screen!=='home' && store?.game) {
       setConfirmation({title:'ゲームを終了しますか？',body:'進行中のゲームを終了します。確定済みのポイントは残ります。',action:()=>{
-        commit(state=>({...state,game:null}));
-        setScreen(destination);
+        commit(state=>({...state,game:null}),()=>setScreen('home'));
       }});
       return;
     }
@@ -206,34 +181,6 @@ export default function Utapa() {
       commit(state=>state.tutorials.includes(game) ? state : {...state,tutorials:[...state.tutorials,game]});
     }
     setHelp(undefined);
-  }
-
-  async function repairOffline() {
-    const controller = navigator.serviceWorker?.controller;
-    if (!controller) {
-      restore();
-      return;
-    }
-    setRepairing(true);
-    const port = new MessageChannel();
-    try {
-      await new Promise<void>((resolve,reject)=>{
-        const timeout = window.setTimeout(()=>reject(new Error('Cache repair expired')),15_000);
-        port.port1.onmessage = event=>{
-          clearTimeout(timeout);
-          if (event.data===true) resolve();
-          else reject(new Error('Cache repair failed'));
-        };
-        controller.postMessage('repair', [port.port2]);
-      });
-      const version = new URL(controller.scriptURL).searchParams.get('v');
-      setPwa(await offlineReady(version) ? 'ready' : 'unavailable');
-    } catch {
-      setNotice('オフライン用ファイルを取得できませんでした。オンライン接続を確認してください。');
-    } finally {
-      port.port1.close();
-      setRepairing(false);
-    }
   }
 
   function restore() {
@@ -340,7 +287,7 @@ export default function Utapa() {
             <input aria-label="プレイヤー名" placeholder="名前を追加" maxLength={30} value={name} onChange={e=>setName(e.target.value)}/><Button type="submit" disabled={!name.trim()}><UserPlus size={18}/> 追加</Button>
           </form>
           {!store.players.length && <p className="subtle">プレイヤーを追加すると、ここに総合ポイントが表示されます。</p>}
-          <ol className="board">{[...store.players].sort((a,b)=>b.points-a.points).map(player=><li key={player.id}><strong>{player.name}</strong><span className="numeric">{player.points} <small>pt</small></span></li>)}</ol>
+          <ol className="board">{[...store.players].sort((a,b)=>b.points-a.points).map(player=><li key={player.id}><strong>{labels.get(player.id)}</strong><span className="numeric">{player.points} <small>pt</small></span></li>)}</ol>
         </section>
         <section className="panel stack"><h2>データ管理</h2><div className="actions">
           <Button disabled={!store.players.length} onClick={()=>setConfirmation({title:'ポイントをゼロにしますか？',body:'登録名を残して、全員の総合ポイントを0に戻します。',action:()=>commit(state=>({...state,players:state.players.map(p=>({...p,points:0}))}))})}>ポイントをゼロにする</Button>
@@ -357,22 +304,21 @@ export default function Utapa() {
         </section>
         {game && 'roulette' in game && <RouletteBox game={game} update={roulette=>update({...game,roulette})} canDraw={game.phase==='songs' || game.phase==='song'} animate={animate}/>}
         <section className="panel stack"><h2><WifiOff size={19}/> オフラインプレイ</h2>
-          <p role="status">{pwa==='ready' ? 'オフラインで遊べます。' : pwa==='loading' ? '必要なファイルを準備中です。' : 'オフラインの準備ができていません。公開版をオンラインで開いてください。'}</p>
-          {pwa==='unavailable' && process.env.NODE_ENV==='production' && <Button disabled={repairing} onClick={()=>void repairOffline()}>{repairing ? '準備中…' : 'オフライン用ファイルを再取得'}</Button>}
+          <p role="status">{offlineMessages[offline.status]}</p>
+          {offline.status==='unavailable' && process.env.NODE_ENV==='production' && <Button disabled={offline.repairing} onClick={offline.repair}>{offline.repairing ? '準備中…' : 'オフライン用ファイルを再取得'}</Button>}
           <p className="subtle">最初にオンラインで開いてください。端末の空き容量などにより、ブラウザがキャッシュを削除することがあります。</p>
         </section>
         <section className="panel stack"><h2>遊び方</h2>{games.map(game=><Button key={game} onClick={()=>setHelp({game,first:false})}><CircleHelp size={18}/>{gameInfo[game].name}</Button>)}</section>
       </div>}
       {store && currentGame && <div className="game-toolbar"><span><MicMark/>{gameInfo[currentGame].name}</span><Button className="icon-button" aria-label="ルールを見る" onClick={()=>setHelp({game:currentGame,first:false})}><CircleHelp size={21}/></Button></div>}
-      {store && screen==='setup' && <Setup key={kind} {...{kind,prior}} players={store.players} add={addPlayer} back={()=>setScreen(prior ? 'play' : 'home')} launch={game=>{
-        commit(state=>saveGame(state,game));
-        setScreen('play');
+      {store && screen==='setup' && <Setup key={kind} {...{kind,prior,labels}} players={store.players} add={addPlayer} back={()=>prior ? resumeGame() : navigate('home')} launch={game=>{
+        if (!saving) commit(state=>saveGame(state,game),()=>setScreen('play'));
       }}/>}
       {store && screen==='play' && saving && <p className="loading" role="status">保存中…</p>}
       {store && screen==='play' && game && !saving && <div className="flow" key={game.id}>
-        {game.kind==='blackjack' && <BlackjackPlay players={store.players} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
-        {game.kind==='prediction' && <PredictionPlay players={store.players} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
-        {game.kind==='wolf' && <WolfPlay players={store.players} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
+        {game.kind==='blackjack' && <BlackjackPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
+        {game.kind==='prediction' && <PredictionPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
+        {game.kind==='wolf' && <WolfPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
       </div>}
     </main>
     <footer className="footer"><span>UTAPA!</span><small>ウタパ！ · カラオケパーティーゲーム</small></footer>

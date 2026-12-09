@@ -4,11 +4,11 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Shuffle, UserPlus, Users } from 'lucide-react';
 import { Button, Heading, Primary, Toggle } from './ui';
 import { difficulties, gameInfo, metricLabels, metrics, teamColors, type Game } from '../lib/catalog';
-import { defaults, rouletteDefaults, type Player, type Roulette, type Session, type Unit } from '../lib/model';
+import { defaults, maxTimerMinutes, rouletteDefaults, type Player, type Roulette, type Session, type Unit } from '../lib/model';
 import { defaultWolves, formatScore, group, maxWolves, parseInteger, startGame } from '../lib/rules';
 
-export default function Setup({kind,players,prior,add,back,launch}: {
-  kind:Game,players:Player[],prior?:Session,add:(name:string)=>void,back:()=>void,launch:(game:Session)=>void;
+export default function Setup({kind,players,labels,prior,add,back,launch}: {
+  kind:Game,players:Player[],labels:ReadonlyMap<string,string>,prior?:Session,add:(name:string)=>void,back:()=>void,launch:(game:Session)=>void;
 }) {
   const [config,setConfig] = useState(prior?.config ?? defaults);
   const [excluded,setExcluded] = useState<string[]>(()=>prior ? players.filter(p=>!prior.participants.includes(p.id)).map(p=>p.id) : []);
@@ -28,16 +28,16 @@ export default function Setup({kind,players,prior,add,back,launch}: {
   const targetValue = target ? Number(target[1])*1000+Number((target[2] ?? '').padEnd(3,'0')) : 0;
   const minValue = parseInteger(minimum);
   const timerValue = parseInteger(minutes);
+  const validTimer = timerValue !== null && timerValue >= 1 && timerValue <= maxTimerMinutes;
   const validConfig = kind === 'blackjack' ? (!config.targetMode || targetValue > 0) && minValue !== null && minValue > 0
-    : kind === 'wolf' && config.timer ? timerValue !== null && timerValue >= 1 && timerValue <= 60 : true;
+    : kind !== 'wolf' || !config.timer || validTimer;
   const validRoster = selected.length >= (config.team ? 2 : gameInfo[kind].min);
-  const names = new Map(players.map(p=>[p.id,p.name]));
   const priorRoulette: Roulette = prior && 'roulette' in prior ? prior.roulette : rouletteDefaults;
   function play(units:Unit[]) {
     if (!validConfig || !validRoster || units.some(unit=>!unit.members.length)) return;
     launch(startGame(kind,units,selected.map(p=>p.id),{
       ...config,teamCount,wolfCount,target:targetValue || defaults.target,minSongs:minValue || defaults.minSongs,
-      timerMinutes:timerValue || defaults.timerMinutes,
+      timerMinutes:validTimer ? timerValue : defaults.timerMinutes,
     },priorRoulette));
   }
   function advance() {
@@ -67,7 +67,7 @@ export default function Setup({kind,players,prior,add,back,launch}: {
           }}>{metricLabels[metric]}</Toggle>)}
         </fieldset>
         <Toggle checked={config.timer} onChange={timer=>change({timer})}>議論タイマー</Toggle>
-        {config.timer && <label className="field">議論時間（分）<input inputMode="numeric" value={minutes} onChange={e=>setMinutes(e.target.value)} aria-invalid={timerValue===null || timerValue<1 || timerValue>60}/></label>}
+        {config.timer && <label className="field">議論時間（分）<input inputMode="numeric" value={minutes} onChange={e=>setMinutes(e.target.value)} aria-invalid={!validTimer}/></label>}
       </>}
       <Primary disabled={!validConfig} onClick={()=>setStep('players')}>参加者を選ぶ <ArrowRight size={19}/></Primary>
     </section>}
@@ -79,8 +79,8 @@ export default function Setup({kind,players,prior,add,back,launch}: {
         </form>
         <div className="actions"><Button onClick={()=>setExcluded([])}>全員選択</Button><Button onClick={()=>setExcluded(players.map(p=>p.id))}>全員解除</Button></div>
         <div className="roster">
-          <div><h2><Users size={17}/> 参加 · {selected.length}人</h2><div className="chips">{selected.map(player=><Button key={player.id} onClick={()=>setExcluded([...excluded,player.id])}>{player.name}</Button>)}</div></div>
-          <div><h2>休憩 · {excluded.length}人</h2><div className="chips">{players.filter(player=>excluded.includes(player.id)).map(player=><Button key={player.id} onClick={()=>setExcluded(excluded.filter(id=>id!==player.id))}>{player.name}</Button>)}</div></div>
+          <div><h2><Users size={17}/> 参加 · {selected.length}人</h2><div className="chips">{selected.map(player=><Button key={player.id} onClick={()=>setExcluded([...excluded,player.id])}>{labels.get(player.id)}</Button>)}</div></div>
+          <div><h2>休憩 · {excluded.length}人</h2><div className="chips">{players.filter(player=>excluded.includes(player.id)).map(player=><Button key={player.id} onClick={()=>setExcluded(excluded.filter(id=>id!==player.id))}>{labels.get(player.id)}</Button>)}</div></div>
         </div>
         {config.team && validRoster && <label className="field">チーム数<select value={teamCount} onChange={e=>change({teamCount:Number(e.target.value)})}>{selected.slice(1).map((_,i)=><option key={i} value={i+2}>{i+2}チーム</option>)}</select></label>}
         {kind==='wolf' && validRoster && <label className="field">人狼の人数<select value={wolfOverride === null ? 'auto' : wolfCount} onChange={e=>setWolfOverride(e.target.value==='auto' ? null : Number(e.target.value))}><option value="auto">自動（{defaultWolves(selected.length)}人）</option>{Array.from({length:maxWolves(selected.length)},(_,i)=><option value={i+1} key={i}>{i+1}人</option>)}</select></label>}
@@ -92,7 +92,7 @@ export default function Setup({kind,players,prior,add,back,launch}: {
       <Button onClick={()=>{setTeams(group(selected,teamCount));setMoving(null);}}><Shuffle size={19}/> 均等にランダム編成</Button>
       <div className="roster">{teams.map((team,index)=><div className="team" key={team.id} style={{borderColor:teamColors[index%teamColors.length]}}>
         <h2>{team.name} · {team.members.length}人</h2>
-        <div className="chips">{team.members.map(id=><Button key={id} aria-pressed={moving===id} onClick={()=>setMoving(moving===id ? null : id)}>{names.get(id)}</Button>)}</div>
+        <div className="chips">{team.members.map(id=><Button key={id} aria-pressed={moving===id} onClick={()=>setMoving(moving===id ? null : id)}>{labels.get(id)}</Button>)}</div>
         <Button disabled={!moving || team.members.includes(moving)} onClick={()=>{
           if (!moving) return;
           setTeams(teams.map(entry=>({...entry,members:entry.id===team.id ? [...entry.members,moving] : entry.members.filter(id=>id!==moving)})));

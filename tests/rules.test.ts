@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decode, defaults, initial, rouletteDefaults, type Blackjack, type Prediction, type Wolf } from '../lib/model';
+import { decode, defaults, encode, initial, rouletteDefaults, type Blackjack, type Prediction, type Wolf } from '../lib/model';
+import { playerLabels } from '../lib/player-labels';
 import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, makeMissions, missionMet, nextPrediction,
-  openPrediction, parseInteger, parseScore, predict, predictionRanking, resultPoints, saveGame, startGame, vote, voteOptions } from '../lib/rules';
+  openPrediction, parseInteger, parseScore, predict, predictionRanking, readNumericInput, resultPoints, saveGame, startGame, vote, voteOptions } from '../lib/rules';
 
 const players = ['a','b','c','d'].map(id=>({id,name:id,points:0}));
 const participants = players.map(p=>p.id);
@@ -124,4 +125,58 @@ test('storage rejects malformed data, unsupported versions, and missing particip
   assert.throws(()=>decode(JSON.stringify({...initial,version:99})));
   assert.throws(()=>decode(JSON.stringify({...initial,game:startGame('wolf',units,participants,defaults)})));
   assert.equal(decode(null).game,null);
+});
+
+test('only legacy wolf timer-off saves over 60 minutes are recovered',()=>{
+  const wolf=startGame('wolf',units,participants,{...defaults,timer:false}) as Wolf;
+  const stored={...initial,revision:'legacy',players:players.map((p,i)=>({...p,points:i===0 ? 10 : 0})),
+    game:{...wolf,cursor:1,config:{...wolf.config,timerMinutes:61}},sound:true};
+  assert.throws(()=>encode(stored));
+  const recovered=decode(JSON.stringify(stored));
+  assert.deepEqual(recovered,{...stored,game:{...stored.game,config:{...stored.game.config,timerMinutes:3}}});
+  assert.deepEqual(decode(encode(recovered)),recovered);
+
+  const result={...stored.game,phase:'result' as const,applied:`${wolf.id}:1`,credited:true};
+  const loadedResult=decode(JSON.stringify({...stored,game:result}));
+  assert.equal(loadedResult.game?.applied,result.applied);
+  assert.deepEqual(saveGame(loadedResult,loadedResult.game!).players,stored.players);
+
+  for (const config of [
+    {...wolf.config,timer:true,timerMinutes:61},
+    {...wolf.config,timerMinutes:0},
+    {...wolf.config,timerMinutes:61.5},
+    {...wolf.config,timerMinutes:'61'},
+  ]) assert.throws(()=>decode(JSON.stringify({...stored,game:{...stored.game,config}})));
+  const blackjack=startGame('blackjack',units,participants,{...wolf.config,timerMinutes:61});
+  assert.throws(()=>decode(JSON.stringify({...stored,game:blackjack})));
+  assert.throws(()=>decode(JSON.stringify({...stored,players:stored.players.slice(1)})));
+  assert.throws(()=>decode(JSON.stringify({...stored,version:2})));
+});
+
+test('entry feedback distinguishes format, precision and range and normalizes full-width numerals only',()=>{
+  assert.equal(readNumericInput('',3).error,'empty');
+  assert.equal(readNumericInput('abc',3).error,'format');
+  assert.equal(readNumericInput('90.1234',3).error,'precision');
+  assert.equal(readNumericInput('100.001',3).error,'range');
+  assert.equal(readNumericInput('79.91',1).error,'precision');
+  assert.equal(readNumericInput('1.5').error,'format');
+  assert.equal(readNumericInput('-1').error,'range');
+  assert.equal(parseScore('８７．３５２'),87352);
+  assert.equal(parseInteger('１０'),10);
+  assert.equal(parseScore('８７・３５２'),null);
+  assert.equal(parseInteger('９００７１９９２５４７４０９９２'),null);
+});
+
+test('player display numbers follow registration order without colliding with literal names',()=>{
+  const roster=[
+    {id:'a',name:'QA-A',points:0},
+    {id:'b',name:'QA-A',points:10},
+    {id:'literal',name:'QA-A（1）',points:-3},
+    {id:'d',name:'QA-B',points:3},
+  ];
+  assert.deepEqual([...playerLabels(roster)], [
+    ['a','QA-A（2）'],['b','QA-A（3）'],['literal','QA-A（1）'],['d','QA-B'],
+  ]);
+  assert.equal(roster[0].name,'QA-A');
+  assert.equal(roster[1].points,10);
 });

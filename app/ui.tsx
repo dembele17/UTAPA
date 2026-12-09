@@ -2,8 +2,9 @@
 
 import { ArrowRight, CircleHelp, LockKeyhole, Mic2, ScanLine, Spade, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { gameInfo, type Game } from '../lib/catalog';
+import { normalizeNumericInput, readNumericInput } from '../lib/rules';
 
 export const gameIcons = {blackjack:Spade,prediction:ScanLine,wolf:Users};
 
@@ -39,8 +40,15 @@ export function Tutorial({game,close,onStart}: {game:Game,close:()=>void,onStart
   </Sheet>;
 }
 
-export function Secret({name,title,children,animate,flip=false}: {name:string,title:string,children:ReactNode,animate:boolean,flip?:boolean}) {
+export function Secret({name,title,children,animate,flip=false,headingLevel=1}: {
+  name:string,title:string,children:ReactNode,animate:boolean,flip?:boolean,headingLevel?:1|2;
+}) {
   const [open,setOpen] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const HandoffHeading = headingLevel===2 ? 'h2' : 'h1';
+  useEffect(()=>{
+    if (!document.hidden) panel.current?.querySelector<HTMLElement>('[data-secret-heading]')?.focus({preventScroll:true});
+  },[open]);
   useEffect(()=>{
     function hide() { setOpen(false); }
     document.addEventListener('visibilitychange',hide);
@@ -50,14 +58,14 @@ export function Secret({name,title,children,animate,flip=false}: {name:string,ti
       window.removeEventListener('pagehide',hide);
     };
   },[]);
-  if (!open) return <section className="secret panel">
+  if (!open) return <section ref={panel} className="secret panel">
     <span className="feature-icon"><LockKeyhole size={26}/></span>
     <p className="eyebrow">秘密の受け渡し</p>
-    <h1 tabIndex={-1}>{name} さん</h1>
+    <HandoffHeading className="secret-title" data-secret-heading tabIndex={-1}>{name} さん</HandoffHeading>
     <p>端末を受け取ったら、周りから画面を隠して開いてください。</p>
     <Primary onClick={()=>setOpen(true)}>{title} <ArrowRight size={17}/></Primary>
   </section>;
-  return <motion.section className="secret panel" initial={animate ? (flip ? {rotateY:82,opacity:0} : {opacity:0}) : false} animate={{rotateY:0,opacity:1}}>
+  return <motion.section ref={panel} className="secret panel" initial={animate ? (flip ? {rotateY:82,opacity:0} : {opacity:0}) : false} animate={{rotateY:0,opacity:1}}>
     <p className="eyebrow"><LockKeyhole size={15}/> {name} さんだけに表示</p>
     {children}
     <Button onClick={()=>setOpen(false)}>画面を隠す</Button>
@@ -67,7 +75,25 @@ export function Secret({name,title,children,animate,flip=false}: {name:string,ti
 export function ScoreField({value,change,label='採点スコア',integer=false,guess=false}: {
   value:string,change:(value:string)=>void,label?:string,integer?:boolean,guess?:boolean;
 }) {
-  return <label className="field">{label}<input autoComplete="off" inputMode={integer ? 'numeric' : 'decimal'} placeholder={integer ? '0' : guess ? '87.3' : '87.352'} value={value} maxLength={32} onChange={e=>change(e.target.value)}/></label>;
+  const id = useId();
+  const [blurred,setBlurred] = useState(false);
+  const digits = guess ? 1 : 3;
+  const {error} = readNumericInput(value,integer ? undefined : digits);
+  const messages = {
+    empty:'値を入力してください。',
+    format:integer ? '回数は整数で入力してください。' : '得点は数字で入力してください（例 87.3）。',
+    precision:`小数第${digits}位まで入力できます。`,
+    range:integer ? '回数は0以上の入力可能な整数にしてください。' : '得点は0〜100点で入力してください。',
+  };
+  const message = error && (value.length>0 || blurred) ? messages[error] : undefined;
+  return <div className="field">
+    <label htmlFor={id}>{label}</label>
+    <input id={id} autoComplete="off" inputMode={integer ? 'numeric' : 'decimal'}
+      placeholder={integer ? '0' : guess ? '87.3' : '87.352'} value={value} maxLength={32}
+      aria-invalid={message ? true : undefined} aria-describedby={message ? `${id}-error` : undefined}
+      onBlur={()=>setBlurred(true)} onChange={e=>change(normalizeNumericInput(e.target.value))}/>
+    {message && <small id={`${id}-error`} className="field-error">{message}</small>}
+  </div>;
 }
 
 export function PointsNumber({amount,animate}: {amount:number,animate:boolean}) {

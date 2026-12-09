@@ -2,16 +2,31 @@ import { newId } from "./id";
 import { categories, thresholds, type Game, type Metric } from './catalog';
 import { rouletteDefaults, type Blackjack, type Config, type Mission, type Player, type Prediction, type Roulette, type Session, type Store, type Unit, type Wolf } from './model';
 
+export function normalizeNumericInput(value: string) {
+  return value.replace(/[０-９．]/g,char=>String.fromCharCode(char.charCodeAt(0)-0xfee0));
+}
+
+export function readNumericInput(value: string, digits?: number) {
+  const text = normalizeNumericInput(value).trim();
+  if (!text) return {error:'empty'} as const;
+  const match = (digits===undefined ? /^(-?)(\d+)$/ : /^(-?)(\d+)(?:\.(\d+))?$/).exec(text);
+  if (!match) return {error:'format'} as const;
+  const [,sign,whole,fraction=''] = match;
+  const number = Number(whole);
+  if (sign || !Number.isSafeInteger(number)) return {error:'range'} as const;
+  if (digits===undefined) return {amount:number};
+  if (number>100 || (number===100 && /[1-9]/.test(fraction))) return {error:'range'} as const;
+  if (whole.length>3) return {error:'format'} as const;
+  if (fraction.length>digits) return {error:'precision'} as const;
+  return {amount:number*1000+Number(fraction.padEnd(3,'0'))};
+}
+
 export function parseScore(value: string, digits = 3): number | null {
-  if (!new RegExp(`^\\d{1,3}(?:\\.\\d{1,${digits}})?$`).test(value.trim())) return null;
-  const [whole, fraction = ''] = value.trim().split('.');
-  const amount = Number(whole) * 1000 + Number(fraction.padEnd(3,'0'));
-  return amount <= 100_000 ? amount : null;
+  return readNumericInput(value,digits).amount ?? null;
 }
 
 export function parseInteger(value: string): number | null {
-  const number = Number(value);
-  return /^\d+$/.test(value.trim()) && Number.isSafeInteger(number) ? number : null;
+  return readNumericInput(value).amount ?? null;
 }
 
 export function formatScore(amount: number, digits = 3) {

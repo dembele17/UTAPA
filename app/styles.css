@@ -21,7 +21,7 @@ button:disabled { cursor:default; opacity:.47; }
 a { text-decoration:none; }
 :where(button,a,input,textarea,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
 h1,h2,p { margin:0; overflow-wrap:anywhere; }
-h1 { font-size:clamp(1.65rem,5vw,2.45rem); line-height:1.28; font-weight:850; letter-spacing:-.025em; }
+h1,.secret-title { font-size:clamp(1.65rem,5vw,2.45rem); line-height:1.28; font-weight:850; letter-spacing:-.025em; }
 h2 { font-size:1.12rem; font-weight:800; }
 small,.subtle { color:var(--muted); font-size:.86rem; }
 legend { font-weight:750; }
@@ -148,7 +148,8 @@ button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); bac
 .secret,.celebration { text-align:center; display:grid; align-content:center; justify-items:center; gap:14px; min-height:245px; padding:26px 20px; overflow-wrap:anywhere; }
 .secret .stack,.secret .choices,.secret .mission,.secret .actions,.secret>.button { width:min(100%,400px); }
 .secret .feature-icon { margin-inline:auto; }
-.secret h1 { max-width:100%; }
+.secret [data-secret-heading] { max-width:100%; }
+.field-error { color:#ffb7c5; }
 .secret .choices>.button { flex:1 1 40%; }
 .mission { padding:13px; background:#222033; border-radius:10px; border:1px solid var(--line); }
 .mission>.eyebrow,.celebration .eyebrow { justify-content:center; }

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { categories, categoryNames, difficulties, games, metrics } from './catalog';
 
+export const maxTimerMinutes = 60;
+export const maxCustomCandidates = 100;
+
 const id = z.string().min(1);
 const natural = z.int().nonnegative();
 const score = natural.max(100_000);
@@ -9,7 +12,7 @@ const ids = z.array(id);
 const unit = z.object({ id, name: z.string().min(1), members: ids.min(1) });
 const roulette = z.object({
   enabled: z.boolean(), mode: z.enum(['singer','round']), category: z.enum(categoryNames),
-  custom: z.array(z.string().min(1)).max(100),
+  custom: z.array(z.string().min(1)).max(maxCustomCandidates),
   drawn: z.record(z.string(), z.string().min(1)),
   used: z.record(z.string(), z.array(z.string())),
 });
@@ -17,7 +20,7 @@ const config = z.object({
   team: z.boolean(), teamCount: natural.min(2), rotation: z.boolean(),
   targetMode: z.boolean(), target: natural.min(1), minSongs: natural.min(1),
   wolfCount: natural.min(1), metrics: z.array(z.enum(metrics)).min(1),
-  difficulty: z.enum(difficulties), timer: z.boolean(), timerMinutes: natural.min(1).max(60),
+  difficulty: z.enum(difficulties), timer: z.boolean(), timerMinutes: natural.min(1).max(maxTimerMinutes),
 });
 const mission = z.object({
   metric: z.enum(metrics), condition: z.enum(['gte','lte','lt','eq','range']),
@@ -72,9 +75,31 @@ export const defaults: Config = {
 export const rouletteDefaults: Roulette = {enabled:false,mode:'singer',category:'年代',custom:[],drawn:{},used:{}};
 export const initial: Store = {version:1,revision:'',players:[],points:true,sound:false,motion:true,tutorials:[],game:null};
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function decode(raw: string | null): Store {
   if (raw === null) return initial;
-  const store = storeSchema.parse(JSON.parse(raw));
+  const data: unknown = JSON.parse(raw);
+  if (isRecord(data) && data.version === 1 && isRecord(data.game) && data.game.kind === 'wolf') {
+    const config = data.game.config;
+    if (isRecord(config) && config.timer === false && typeof config.timerMinutes === 'number'
+      && Number.isSafeInteger(config.timerMinutes) && config.timerMinutes > maxTimerMinutes) {
+      config.timerMinutes = defaults.timerMinutes;
+    }
+  }
+  return validateStore(data);
+}
+
+export function encode(store: Store): string {
+  const raw = JSON.stringify(store);
+  validateStore(JSON.parse(raw));
+  return raw;
+}
+
+function validateStore(data: unknown): Store {
+  const store = storeSchema.parse(data);
   const distinct = (keys: string[]) => new Set(keys).size === keys.length;
   const game = store.game;
   const names = store.players.map(player => player.id);
