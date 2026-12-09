@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { decode, defaults, initial, rouletteDefaults, type Blackjack, type Prediction, type Wolf } from '../lib/model';
+import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, makeMissions, missionMet, nextPrediction,
+  openPrediction, parseInteger, parseScore, predict, predictionRanking, resultPoints, saveGame, startGame, vote, voteOptions } from '../lib/rules';
+
+const players = ['a','b','c','d'].map(id=>({id,name:id,points:0}));
+const participants = players.map(p=>p.id);
+const units = group(players,0);
+
+test('score validation and thousandths arithmetic',()=>{
+  assert.equal(parseScore('87.352'),87352);
+  assert.equal(parseScore('0'),0);
+  assert.equal(parseScore('100.000'),100000);
+  for (const invalid of ['', '87.1234','-1','100.001','1e2','15.']) assert.equal(parseScore(invalid),null);
+  assert.equal(parseScore('87.35',1),null);
+  assert.equal(parseScore('87.3',1),87300);
+  assert.equal(parseInteger('0'),0);
+  assert.equal(parseInteger('2.1'),null);
+  assert.equal(parseInteger('-2'),null);
+});
+
+test('teams are balanced and impossible team counts are rejected',()=>{
+  assert.deepEqual(group(players,3,()=>0).map(unit=>unit.members.length),[2,1,1]);
+  assert.deepEqual(group(players,5),[]);
+  assert.equal(new Set(group(players,2).flatMap(unit=>unit.members)).size,4);
+});
+
+test('roulette no duplicates within a deck and a locked draw survives toggles and category changes',()=>{
+  let wheel = {...rouletteDefaults,enabled:true};
+  for (let turn=0;turn<5;turn++) wheel=draw(wheel,String(turn),()=>0);
+  assert.equal(new Set(Object.values(wheel.drawn)).size,5);
+  const first = wheel.drawn['0'];
+  assert.equal(draw({...wheel,enabled:false},'0').drawn['0'],first);
+  assert.equal(draw({...wheel,category:'テーマ'},'0').drawn['0'],first);
+  assert.equal(draw(wheel,'5',()=>0).drawn['5'],first);
+  const custom = {...rouletteDefaults,enabled:true,category:'カスタム' as const,custom:['A','B']};
+  const firstDraw=draw(custom,'0',()=>0);
+  assert.equal(draw({...firstDraw,custom:['B','A']},'1',()=>0).drawn['1'],'B');
+});
+
+test('classic totals, mandatory songs, exact match, ties, and all bust',()=>{
+  const game = startGame('blackjack',units.slice(0,2),participants.slice(0,2),{...defaults,minSongs:2}) as Blackjack;
+  let round = beginDecisions({...game,scores:['87.352','97.001']});
+  assert.equal(round.standings[0].total,7);
+  assert.equal(decide(round,'STAND'),round);
+  round=finishBlackjack(decide(decide(round,'HIT'),'HIT'));
+  round=beginDecisions({...round,scores:['97.000','97.000']});
+  round=finishBlackjack(decide(decide(round,'HIT'),'HIT'));
+  const exact=finishBlackjack(beginDecisions({...round,scores:['97','87']}));
+  assert.deepEqual(exact.winners,['a','b']);
+  assert.equal(exact.standings[0].status,'STAND');
+  const bust=finishBlackjack(beginDecisions({...round,scores:['98','99']}));
+  assert.equal(bust.phase,'result');
+  assert.deepEqual(bust.winners,[]);
+});
+
+test('target uses actual scores, and a lone HIT behind STAND keeps singing',()=>{
+  const game = startGame('blackjack',units.slice(0,2),participants.slice(0,2),{...defaults,targetMode:true,target:150_001}) as Blackjack;
+  const standings=beginDecisions({...game,scores:['50.001','70.001']});
+  const next=finishBlackjack(decide(decide(standings,'HIT'),'STAND'));
+  assert.equal(next.phase,'songs');
+  const exact=finishBlackjack(beginDecisions({...next,scores:['100.000']}));
+  assert.equal(exact.standings[0].total,150_001);
+  assert.deepEqual(exact.winners,['a']);
+});
+
+test('prediction awards tied teams in full, deducts only losing singing team, and wraps singers',()=>{
+  const teams=group(players,2,()=>0.99);
+  const game=startGame('prediction',teams,participants,{...defaults,team:true}) as Prediction;
+  const guesses=predict(predict(openPrediction(game,true),80000),80100);
+  const tie={...guesses,phase:'result' as const, actual:80050};
+  assert.deepEqual(predictionRanking(tie).map(row=>row.error),[50,50]);
+  assert.deepEqual(resultPoints(tie),{a:3,b:3,c:3,d:3});
+  assert.deepEqual(resultPoints({...tie,actual:80100}),{a:-3,b:3,c:-3,d:3});
+  assert.deepEqual(resultPoints({...tie,actual:80100,included:false}),{a:0,b:3,c:0,d:3});
+  assert.equal(nextPrediction({...tie,turn:1}).turn,0);
+});
+
+test('result writes points once, including after reload, and consumes a points-off result',()=>{
+  const game=startGame('prediction',units,participants,defaults) as Prediction;
+  const result={...game,phase:'result' as const,actual:80_000,guesses:{a:80_000}};
+  const persisted=decode(JSON.stringify(saveGame({...initial,players},result)));
+  assert.equal(persisted.players[0].points,3);
+  assert.equal(saveGame(persisted,persisted.game!).players[0].points,3);
+  const off=saveGame({...initial,players,points:false},result);
+  assert.equal(saveGame({...off,points:true},off.game!).players[0].points,0);
+  assert.equal(off.game!.credited,false);
+});
+
+test('wolf defaults, complementary cutoffs and overlapping independent missions',()=>{
+  assert.deepEqual([3,5,6,8,9,10,11,13].map(defaultWolves),[1,1,2,2,3,3,4,4]);
+  const config={...defaults,metrics:['score' as const]};
+  const opposed=makeMissions(config,()=>0);
+  for (const value of [0,84999,85000,85001,100000]) {
+    assert.notEqual(missionMet(opposed.citizen,value),missionMet(opposed.wolf,value));
+  }
+  const independent=makeMissions(config,()=>0.99);
+  assert.equal(missionMet(independent.citizen,85000) && missionMet(independent.wolf,85000),true);
+});
+
+test('wolf votes exclude self, repeat ties execute all leaders, and mission points are independent',()=>{
+  let game=startGame('wolf',units.slice(0,3),participants.slice(0,3),defaults) as Wolf;
+  game={...game,phase:'vote',wolves:['a'],values:{score:'85'},missions:{
+    citizen:{metric:'score',condition:'gte',threshold:85000,upper:85000},
+    wolf:{metric:'score',condition:'lte',threshold:85000,upper:85000},
+  }};
+  assert.deepEqual(voteOptions(game),['b','c']);
+  assert.equal(vote(game,'a'),game);
+  game=vote(vote(vote(game,'b'),'c'),'a');
+  assert.equal(game.phase,'runoff');
+  game=vote(vote(vote(game,'b'),'c'),'a');
+  assert.equal(game.phase,'result');
+  assert.deepEqual(new Set(game.executed),new Set(['a','b','c']));
+  assert.deepEqual(resultPoints(game),{a:3,b:6,c:6});
+  assert.deepEqual(resultPoints({...game,executed:['b']}),{a:6,b:3,c:3});
+  const abstention={...game,phase:'runoff' as const,cursor:0,candidates:['a'],ballots:[['b','a','a']]};
+  assert.deepEqual(voteOptions(abstention),[]);
+  assert.equal(vote(abstention,null).ballots[1][0],null);
+});
+
+test('storage rejects malformed data, unsupported versions, and missing participants',()=>{
+  assert.throws(()=>decode('not json'));
+  assert.throws(()=>decode(JSON.stringify({...initial,version:99})));
+  assert.throws(()=>decode(JSON.stringify({...initial,game:startGame('wolf',units,participants,defaults)})));
+  assert.equal(decode(null).game,null);
+});

@@ -1,0 +1,98 @@
+'use client';
+
+import { ArrowRight, CircleHelp, LockKeyhole, Mic2, ScanLine, Spade, Users, X } from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { gameInfo, type Game } from '../lib/catalog';
+
+export const gameIcons = {blackjack:Spade,prediction:ScanLine,wolf:Users};
+
+export function Button({className='',...props}: ComponentProps<'button'>) {
+  return <button type="button" {...props} className={`button ${className}`}/>;
+}
+export function Primary({children,...props}: ComponentProps<'button'>) {
+  return <Button {...props} className={`primary ${props.className ?? ''}`}>{children}</Button>;
+}
+export function Toggle({checked,onChange,children}: {checked:boolean,onChange:(state:boolean)=>void,children:ReactNode}) {
+  return <label className="toggle"><span>{children}</span><input type="checkbox" checked={checked} onChange={e=>onChange(e.target.checked)}/><i aria-hidden="true"/></label>;
+}
+export function Heading({eyebrow,title,children}: {eyebrow?:string,title:string,children?:ReactNode}) {
+  return <div className="heading">{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h1 tabIndex={-1}>{title}</h1>{children}</div>;
+}
+export function Sheet({title,close,children}: {title:string,close:()=>void,children:ReactNode}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  },[]);
+  return <dialog ref={ref} aria-label={title} onCancel={event=>{event.preventDefault();close();}}>
+    <div className="sheet-heading"><h2>{title}</h2><Button aria-label="閉じる" className="icon-button" onClick={close}><X size={20}/></Button></div>
+    {children}
+  </dialog>;
+}
+export function Tutorial({game,close,onStart}: {game:Game,close:()=>void,onStart?:()=>void}) {
+  return <Sheet title={gameInfo[game].name} close={close}>
+    <p className="eyebrow"><CircleHelp size={15}/> 遊び方</p>
+    <ol className="steps">{gameInfo[game].rules.map(rule=><li key={rule}>{rule}</li>)}</ol>
+    {onStart && <div className="actions"><Primary onClick={onStart}>わかった <ArrowRight size={17}/></Primary><Button onClick={onStart}>スキップ</Button></div>}
+  </Sheet>;
+}
+
+export function Secret({name,title,children,animate,flip=false}: {name:string,title:string,children:ReactNode,animate:boolean,flip?:boolean}) {
+  const [open,setOpen] = useState(false);
+  useEffect(()=>{
+    function hide() { setOpen(false); }
+    document.addEventListener('visibilitychange',hide);
+    window.addEventListener('pagehide',hide);
+    return ()=>{
+      document.removeEventListener('visibilitychange',hide);
+      window.removeEventListener('pagehide',hide);
+    };
+  },[]);
+  if (!open) return <section className="secret panel">
+    <span className="feature-icon"><LockKeyhole size={26}/></span>
+    <p className="eyebrow">秘密の受け渡し</p>
+    <h1 tabIndex={-1}>{name} さん</h1>
+    <p>端末を受け取ったら、周りから画面を隠して開いてください。</p>
+    <Primary onClick={()=>setOpen(true)}>{title} <ArrowRight size={17}/></Primary>
+  </section>;
+  return <motion.section className="secret panel" initial={animate ? (flip ? {rotateY:82,opacity:0} : {opacity:0}) : false} animate={{rotateY:0,opacity:1}}>
+    <p className="eyebrow"><LockKeyhole size={15}/> {name} さんだけに表示</p>
+    {children}
+    <Button onClick={()=>setOpen(false)}>画面を隠す</Button>
+  </motion.section>;
+}
+
+export function ScoreField({value,change,label='採点スコア',integer=false,guess=false}: {
+  value:string,change:(value:string)=>void,label?:string,integer?:boolean,guess?:boolean;
+}) {
+  return <label className="field">{label}<input autoComplete="off" inputMode={integer ? 'numeric' : 'decimal'} placeholder={integer ? '0' : guess ? '87.3' : '87.352'} value={value} maxLength={32} onChange={e=>change(e.target.value)}/></label>;
+}
+
+export function PointsNumber({amount,animate}: {amount:number,animate:boolean}) {
+  const [display,setDisplay] = useState(animate ? 0 : amount);
+  useEffect(()=>{
+    if (!animate) return;
+    const start = performance.now();
+    let frame: number;
+    function step(now:number) {
+      const ratio = Math.min(1,(now-start)/450);
+      setDisplay(Math.round(amount*ratio));
+      if (ratio<1) frame=requestAnimationFrame(step);
+    }
+    frame=requestAnimationFrame(step);
+    return ()=>cancelAnimationFrame(frame);
+  },[amount,animate]);
+  const value = animate ? display : amount;
+  return <strong>{value > 0 && '+'}{value} <small>pt</small></strong>;
+}
+
+export function Confetti({show}: {show:boolean}) {
+  if (!show) return null;
+  return <div className="confetti" aria-hidden="true">{Array.from({length:24},(_,index)=><i key={index} style={{left:`${index*4.2}%`,background:['#fbbf24','#a78bfa','#38bdf8','#fb7185'][index%4],animationDelay:`${(index%5)*0.09}s`}}/>)}</div>;
+}
+
+export function MicMark() {
+  return <span className="brand-mark"><Mic2 size={19} strokeWidth={2.5}/></span>;
+}
