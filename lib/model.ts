@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { categories, categoryNames, difficulties, games, metrics } from './catalog';
+import { voteLeaders } from './votes';
 
 export const maxTimerMinutes = 60;
 export const maxCustomCandidates = 100;
+export const customHistoryKey = 'カスタム';
+const legacyCustomPrefix = `[${JSON.stringify(customHistoryKey)},`;
 
 const id = z.string().min(1);
 const natural = z.int().nonnegative();
@@ -89,7 +92,16 @@ export function decode(raw: string | null): Store {
       config.timerMinutes = defaults.timerMinutes;
     }
   }
-  return validateStore(data);
+  const store = validateStore(data);
+  if (store.game && 'roulette' in store.game) {
+    const roulette = store.game.roulette;
+    const used = Object.fromEntries(Object.entries(roulette.used).filter(([key])=>!key.startsWith(legacyCustomPrefix)));
+    const legacyKey = JSON.stringify([customHistoryKey,[...new Set(roulette.custom)].sort()]);
+    const legacy = roulette.used[legacyKey];
+    if (!Object.hasOwn(used,customHistoryKey) && legacy) used[customHistoryKey]=legacy;
+    roulette.used=used;
+  }
+  return store;
 }
 
 export function encode(store: Store): string {
@@ -116,17 +128,37 @@ function validateStore(data: unknown): Store {
         || game.candidates.some(id => !members.includes(id))
         || (['roles','vote','runoff'].includes(game.phase) && game.cursor >= members.length)
         || !distinct(game.config.metrics) || game.ballots.length > 2) throw new Error('Invalid wolf state');
+      if (game.phase==='runoff') validateRunoff(game);
     } else {
       if (!Object.hasOwn(categories, game.roulette.category)
         || game.voters.some(id => !unitIds.includes(id))
         || (['decide','predict'].includes(game.phase) && game.cursor >= game.voters.length)
         || (game.singer && !members.includes(game.singer))) throw new Error('Invalid singing state');
       if (game.kind === 'prediction' && game.turn >= game.units.length) throw new Error('Invalid singer index');
-      if (game.kind === 'blackjack' && (game.standings.length !== game.units.length
-        || !distinct(game.standings.map(row => row.id))
-        || game.standings.some(row => !unitIds.includes(row.id))
-        || (game.phase === 'songs' && game.turn >= game.standings.filter(row => row.status === 'HIT').length))) throw new Error('Invalid round');
+      if (game.kind === 'blackjack') {
+        const singers = game.standings.filter(row=>row.status==='HIT').length;
+        if (game.standings.length !== game.units.length
+          || !distinct(game.standings.map(row=>row.id))
+          || game.standings.some(row=>!unitIds.includes(row.id))
+          || (game.phase==='songs' && game.turn>=singers)
+          || (game.phase==='totals' && game.scores.length!==singers)) throw new Error('Invalid round');
+      }
     }
   }
   return store;
+}
+
+function validateRunoff(game: Wolf) {
+  const [first, runoff=[]] = game.ballots;
+  const validVote = (vote:string | null, index:number, options:string[]) =>
+    vote!==null && vote!==game.participants[index] && options.includes(vote);
+  if (!first || first.length!==game.participants.length
+    || !first.every((vote,index)=>validVote(vote,index,game.participants))) throw new Error('Invalid first ballot');
+  const leaders = voteLeaders(first);
+  const candidates = new Set(game.candidates);
+  if (leaders.length<2 || candidates.size!==game.candidates.length || leaders.length!==candidates.size
+    || !leaders.every(id=>candidates.has(id))) throw new Error('Invalid runoff candidates');
+  if (runoff.length!==game.cursor || !runoff.every((vote,index)=>validVote(vote,index,game.candidates))) {
+    throw new Error('Invalid runoff ballot');
+  }
 }

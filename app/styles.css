@@ -210,3 +210,5 @@ dialog .actions { margin-top:17px; }
   .nav-link span { display:none; }
   .nav-link { min-width:44px; }
 }
+
+.saving-status { position:sticky; top:0; z-index:3; background:var(--panel); border-radius:11px; }

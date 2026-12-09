@@ -8,8 +8,9 @@ import { maxCustomCandidates, type Blackjack, type Mission, type Prediction, typ
 import { unitLabel } from '../lib/player-labels';
 import {
   active, beginDecisions, decide, draw, finishBlackjack, formatScore, nextPrediction, openPrediction, parseInteger, parseScore,
-  predict, predictionRanking, resultPoints, rouletteKey, tallyBlackjack, target, vote, voteCounts, voteOptions, wolfResults,
+  predict, predictionRanking, resultPoints, rouletteKey, tallyBlackjack, target, vote, voteOptions, wolfResults,
 } from '../lib/rules';
+import { voteCounts } from '../lib/votes';
 import { Button, Confetti, Heading, PointsNumber, Primary, ScoreField, Secret, Toggle } from './ui';
 
 type PlayProps<T extends Session> = {
@@ -157,7 +158,7 @@ export function BlackjackPlay({game,labels,update,animate,home,replay,configure}
     return <>
       <Heading eyebrow={round} title="ラウンドの合計"><p className="subtle">目標 {goal} · 秘密選択を始める前に採点を修正できます。</p></Heading>
       {valid && <BlackjackBoard game={game} labels={labels} rows={tallyBlackjack(game)} animate={animate}/>}
-      <details className="panel"><summary>採点を修正</summary><div className="stack">{status.map((row,index)=><ScoreField key={row.id} label={name(row.id)} value={game.scores[index]} change={value=>update({...game,scores:game.scores.map((score,i)=>i===index ? value : score)})}/>)}</div></details>
+      <details className="panel"><summary>採点を修正</summary><div className="stack">{status.map((row,index)=><ScoreField key={row.id} label={name(row.id)} value={game.scores[index] ?? ''} change={value=>update({...game,scores:game.scores.map((score,i)=>i===index ? value : score)})}/>)}</div></details>
       {roulette}
       <Primary disabled={!valid} onClick={()=>update(beginDecisions(game))}>採点を確定し、秘密選択へ <ArrowRight size={17}/></Primary>
     </>;

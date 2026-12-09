@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decode, defaults, encode, initial, rouletteDefaults, type Blackjack, type Prediction, type Wolf } from '../lib/model';
+import { decode, defaults, encode, initial, rouletteDefaults, type Blackjack, type Prediction, type Roulette, type Wolf } from '../lib/model';
 import { playerLabels } from '../lib/player-labels';
 import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, makeMissions, missionMet, nextPrediction,
   openPrediction, parseInteger, parseScore, predict, predictionRanking, readNumericInput, resultPoints, saveGame, startGame, vote, voteOptions } from '../lib/rules';
@@ -179,4 +179,71 @@ test('player display numbers follow registration order without colliding with li
   ]);
   assert.equal(roster[0].name,'QA-A');
   assert.equal(roster[1].points,10);
+});
+
+test('totals rejects missing scores in both storage directions but tolerates invalid drafts',()=>{
+  const game={...startGame('blackjack',units,participants,defaults) as Blackjack,phase:'totals' as const};
+  const invalid={...initial,players,game};
+  assert.throws(()=>decode(JSON.stringify(invalid)),/Invalid round/);
+  assert.throws(()=>encode(invalid),/Invalid round/);
+  for (const scores of [['87','89','90','91'],['87','xx','90','91']]) {
+    const store={...invalid,game:{...game,scores}};
+    assert.deepEqual(decode(encode(store)),store);
+  }
+});
+
+test('runoff accepts a real version 1 in-progress ballot and rejects invalid candidates, votes and cursor',()=>{
+  const game={...startGame('wolf',units.slice(0,3),participants.slice(0,3),defaults) as Wolf,phase:'vote' as const};
+  const runoff=vote(vote(vote(vote(game,'b'),'c'),'a'),'b');
+  const store={...initial,players,game:runoff};
+  assert.equal(runoff.phase,'runoff');
+  assert.deepEqual(decode(encode(store)),store);
+  for (const invalid of [
+    {...runoff,ballots:[],candidates:[]},
+    {...runoff,ballots:[['a','c','b'],['b']]},
+    {...runoff,ballots:[['b',null,'a'],['b']]},
+    {...runoff,ballots:[['b','c','a'],['a']]},
+    {...runoff,ballots:[['b','c','a'],[null]]},
+    {...runoff,candidates:['a','a','b']},
+    {...runoff,candidates:['a','b','d']},
+    {...runoff,candidates:['a']},
+    {...runoff,cursor:0},
+    {...runoff,cursor:2},
+  ]) {
+    assert.throws(()=>decode(JSON.stringify({...store,game:invalid})));
+    assert.throws(()=>encode({...store,game:invalid}));
+  }
+});
+
+test('custom roulette retains a cycle through additions, deletions, reordering and empty lists',()=>{
+  let wheel: Roulette={...rouletteDefaults,enabled:true,category:'カスタム' as const,custom:['A','B']};
+  wheel=draw(wheel,'1',()=>0);
+  assert.equal(wheel.drawn['1'],'A');
+  const empty={...wheel,custom:[]};
+  assert.equal(draw(empty,'2',()=>0),empty);
+  wheel=draw({...wheel,custom:['B','C']},'2',()=>0);
+  assert.equal(wheel.drawn['2'],'B');
+  wheel=draw({...wheel,custom:['A','C','B']},'3',()=>0);
+  assert.equal(wheel.drawn['3'],'C');
+  wheel=draw(wheel,'4',()=>0);
+  assert.equal(wheel.drawn['4'],'A');
+  assert.deepEqual(wheel.used,{'カスタム':['A']});
+});
+
+test('legacy custom history is carried over only for the matching candidate set',()=>{
+  const config={...defaults};
+  const game=startGame('prediction',units,participants,config) as Prediction;
+  const roulette={...game.roulette,category:'カスタム' as const,enabled:true,custom:['B','A'],
+    drawn:{'1':'A'},used:{'["カスタム",["A","B"]]':['A'],'["カスタム",["A","Z"]]':['Z']}};
+  const store={...initial,players:[{...players[0],points:10},...players.slice(1)],game:{...game,roulette}};
+  const loaded=decode(JSON.stringify(store));
+  assert.deepEqual(loaded.players,store.players);
+  assert.equal(loaded.game?.id,game.id);
+  const restored=(loaded.game as Prediction).roulette;
+  assert.deepEqual(restored.drawn,{'1':'A'});
+  assert.deepEqual(restored.used,{'カスタム':['A']});
+  assert.equal(draw(restored,'2',()=>0).drawn['2'],'B');
+  const ambiguous=decode(JSON.stringify({...store,game:{...store.game,roulette:{...roulette,custom:['A','C']}}})).game as Prediction;
+  assert.deepEqual(ambiguous.roulette.drawn,{'1':'A'});
+  assert.deepEqual(ambiguous.roulette.used,{});
 });

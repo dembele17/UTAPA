@@ -14,6 +14,7 @@ import { useOffline } from './use-offline';
 import { Button, Heading, MicMark, Primary, Sheet, Toggle, Tutorial, gameIcons } from './ui';
 
 const storageKey = 'utapa:v1';
+const secretPhases = ['roles','decide','predict','vote','runoff'];
 type Screen = 'home'|'play'|'points'|'settings'|'setup';
 type Confirmation = {title:string; body:string; action:()=>void};
 
@@ -40,16 +41,19 @@ export default function Utapa() {
   const [name,setName] = useState('');
   const handle = useRef<Store | null>(null);
   const queue = useRef(Promise.resolve());
+  const pending = useRef(false);
   const epoch = useRef(0);
   const systemReduced = useReducedMotion();
   const phase = store?.game?.phase;
   const cursor = store?.game?.cursor;
+  const turn = store?.game && 'turn' in store.game ? store.game.turn : undefined;
   const players = store?.players;
   const labels = useMemo(()=>playerLabels(players ?? []),[players]);
 
   useEffect(()=>{
     function load() {
       epoch.current++;
+      pending.current=false;
       setSaving(false);
       try {
         const loaded = decode(localStorage.getItem(storageKey));
@@ -93,23 +97,26 @@ export default function Utapa() {
       }
     });
     return ()=>cancelAnimationFrame(frame);
-  },[screen,store?.game?.id,phase,cursor]);
+  },[screen,store?.game?.id,phase,cursor,turn]);
 
   function commit(transform:(state:Store)=>Store, afterSave?:()=>void) {
     const previous=handle.current;
-    if (!previous) return false;
+    if (!previous || pending.current) return false;
     const changed=transform(previous);
     if (changed===previous) return false;
     const next={...changed,revision:newId()};
     const generation=epoch.current;
     handle.current=next;
-    if (afterSave) setSaving(true);
-    else setStore(next);
+    if (afterSave) {
+      pending.current=true;
+      setSaving(true);
+    } else setStore(next);
     const write=()=>{
       if (epoch.current!==generation) return;
       const current=decode(localStorage.getItem(storageKey));
       if (current.revision!==previous.revision) {
         epoch.current++;
+        pending.current=false;
         handle.current=current;
         setStore(current);
         setSaving(false);
@@ -119,7 +126,8 @@ export default function Utapa() {
       }
       localStorage.setItem(storageKey,encode(next));
       if (afterSave) {
-        if (handle.current===next) setStore(next);
+        pending.current=false;
+        setStore(next);
         setSaving(false);
         afterSave();
       }
@@ -130,6 +138,7 @@ export default function Utapa() {
     }).catch(()=>{
       if (epoch.current!==generation) return;
       epoch.current++;
+      pending.current=false;
       handle.current=null;
       setStore(null);
       setSaving(false);
@@ -145,7 +154,7 @@ export default function Utapa() {
   }
 
   function navigate(destination:Screen) {
-    if (saving) return;
+    if (pending.current) return;
     setNotice('');
     if (destination==='home' && screen!=='home' && store?.game) {
       setConfirmation({title:'ゲームを終了しますか？',body:'進行中のゲームを終了します。確定済みのポイントは残ります。',action:()=>{
@@ -157,11 +166,10 @@ export default function Utapa() {
   }
 
   function select(game:Game) {
-    if (!store) return;
+    if (!store || pending.current) return;
     if (store.game) {
       setConfirmation({title:'新しいゲームを始めますか？',body:'いま保存されているゲームを終了します。確定済みのポイントは残ります。',action:()=>{
-        commit(state=>({...state,game:null}));
-        openSetup(game);
+        commit(state=>({...state,game:null}),()=>openSetup(game));
       }});
       return;
     }
@@ -211,7 +219,7 @@ export default function Utapa() {
 
   function replay() {
     if (!game) return;
-    commit(state=>state.game===game ? saveGame(state,startGame(game.kind,game.units,game.participants,game.config,'roulette' in game ? game.roulette : undefined)) : state);
+    commit(state=>state.game===game ? saveGame(state,startGame(game.kind,game.units,game.participants,game.config,'roulette' in game ? game.roulette : undefined)) : state,()=>{});
   }
 
   function home() { navigate('home'); }
@@ -222,13 +230,14 @@ export default function Utapa() {
   }
 
   function update(next:Session) {
-    const result=next.phase==='result' && game?.phase!=='result';
-    const privateStep=game && ['roles','decide','predict','vote','runoff'].includes(game.phase)
-      && (game.phase!==next.phase || game.cursor!==next.cursor);
+    if (!game || next===game) return;
+    const result=next.phase==='result' && game.phase!=='result';
+    const progress=next.phase!==game.phase || next.cursor!==game.cursor || next.round!==game.round
+      || ('turn' in game && 'turn' in next && (next.turn!==game.turn || next.singer!==game.singer
+        || next.roulette.drawn!==game.roulette.drawn));
     if (result && store?.sound) prepareSound();
-    commit(state=>state.game===game && next!==game ? saveGame(state,next) : state,
-      privateStep || result ? ()=>{if(result && store?.sound) beep();} : undefined);
-
+    commit(state=>state.game===game ? saveGame(state,next) : state,
+      progress ? ()=>{if(result && store?.sound) beep();} : undefined);
   }
 
   return <div className={`shell ${animate ? '' : 'no-motion'}`} style={{'--accent':accent} as CSSProperties}>
@@ -314,12 +323,12 @@ export default function Utapa() {
       {store && screen==='setup' && <Setup key={kind} {...{kind,prior,labels}} players={store.players} add={addPlayer} back={()=>prior ? resumeGame() : navigate('home')} launch={game=>{
         if (!saving) commit(state=>saveGame(state,game),()=>setScreen('play'));
       }}/>}
-      {store && screen==='play' && saving && <p className="loading" role="status">保存中…</p>}
-      {store && screen==='play' && game && !saving && <div className="flow" key={game.id}>
+      {store && saving && <p className="loading saving-status" role="status">保存中…</p>}
+      {store && screen==='play' && game && !(saving && secretPhases.includes(game.phase)) && <fieldset className="flow" disabled={saving} key={game.id}>
         {game.kind==='blackjack' && <BlackjackPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
         {game.kind==='prediction' && <PredictionPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
         {game.kind==='wolf' && <WolfPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
-      </div>}
+      </fieldset>}
     </main>
     <footer className="footer"><span>UTAPA!</span><small>ウタパ！ · カラオケパーティーゲーム</small></footer>
     {help && <Tutorial game={help.game} close={closeHelp} onStart={help.first ? closeHelp : undefined}/>}

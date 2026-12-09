@@ -1,6 +1,7 @@
 import { newId } from "./id";
 import { categories, thresholds, type Game, type Metric } from './catalog';
-import { rouletteDefaults, type Blackjack, type Config, type Mission, type Player, type Prediction, type Roulette, type Session, type Store, type Unit, type Wolf } from './model';
+import { voteLeaders } from './votes';
+import { customHistoryKey, rouletteDefaults, type Blackjack, type Config, type Mission, type Player, type Prediction, type Roulette, type Session, type Store, type Unit, type Wolf } from './model';
 
 export function normalizeNumericInput(value: string) {
   return value.replace(/[０-９．]/g,char=>String.fromCharCode(char.charCodeAt(0)-0xfee0));
@@ -110,8 +111,7 @@ export function draw(roulette: Roulette, key: string, random = Math.random): Rou
   if (!roulette.enabled || roulette.drawn[key]) return roulette;
   const candidates = [...new Set(roulette.category === 'カスタム' ? roulette.custom : categories[roulette.category])];
   if (!candidates.length) return roulette;
-  // Preserve the same deck when a custom candidate list is reordered.
-  const deck = JSON.stringify([roulette.category, [...candidates].sort()]);
+  const deck = roulette.category===customHistoryKey ? customHistoryKey : JSON.stringify([roulette.category,[...candidates].sort()]);
   const used = roulette.used[deck] || [];
   const remaining = candidates.filter(value => !used.includes(value));
   const pool = remaining.length ? remaining : candidates;
@@ -195,17 +195,9 @@ export function vote(game: Wolf, candidate: string | null): Wolf {
   const ballots = round ? [game.ballots[0],current] : [current];
   const cursor = game.cursor+1;
   if (cursor < game.participants.length) return {...game,cursor,ballots};
-  const counts = voteCounts(current);
-  const max = Math.max(...Object.values(counts));
-  const leaders = Object.keys(counts).filter(id => counts[id] === max);
+  const leaders = voteLeaders(current);
   if (!round && leaders.length > 1) return {...game,phase:'runoff',cursor:0,ballots,candidates:leaders};
   return {...game,phase:'result',cursor,ballots,executed:leaders};
-}
-
-export function voteCounts(ballots: (string | null)[]) {
-  const counts: Record<string,number> = Object.create(null);
-  ballots.forEach(id => { if (id) counts[id] = (counts[id] ?? 0) + 1; });
-  return counts;
 }
 
 export function wolfResults(game: Wolf) {
