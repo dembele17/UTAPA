@@ -4,6 +4,7 @@ import { voteLeaders } from './votes';
 
 export const maxTimerMinutes = 60;
 export const maxCustomCandidates = 100;
+export const maxCustomInputLength = 10_000;
 export const customHistoryKey = 'カスタム';
 const legacyCustomPrefix = `[${JSON.stringify(customHistoryKey)},`;
 

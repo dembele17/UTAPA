@@ -104,7 +104,7 @@ export default function Utapa() {
     return ()=>cancelAnimationFrame(frame);
   },[screen,store?.game?.id,phase,cursor,turn]);
 
-  function commit(transform:(state:Store)=>Store, afterSave?:()=>void) {
+  function commit(transform:(state:Store)=>Store, afterSave?:()=>void, beforeWrite?:(state:Store)=>Store) {
     const previous=handle.current;
     if (!previous || pending.current) return false;
     const changed=transform(previous);
@@ -129,10 +129,12 @@ export default function Utapa() {
         setNotice('別のタブで保存が更新されたため、最新の状態を表示しました。');
         return;
       }
-      localStorage.setItem(storageKey,encode(next));
+      const written=beforeWrite ? beforeWrite(next) : next;
+      localStorage.setItem(storageKey,encode(written));
       if (afterSave) {
         pending.current=false;
-        setStore(next);
+        handle.current=written;
+        setStore(written);
         setSaving(false);
         afterSave();
       }
@@ -240,9 +242,16 @@ export default function Utapa() {
     const progress=next.phase!==game.phase || next.cursor!==game.cursor || next.round!==game.round
       || ('turn' in game && 'turn' in next && (next.turn!==game.turn || next.singer!==game.singer
         || next.roulette.drawn!==game.roulette.drawn));
+    const startDiscussion=game.kind==='wolf' && game.phase==='sing' && next.kind==='wolf' && next.phase==='discussion';
     if (result && store?.sound) prepareSound();
     commit(state=>state.game===game ? saveGame(state,next) : state,
-      progress ? ()=>{if(result && store?.sound) beep();} : undefined);
+      progress ? ()=>{if(result && store?.sound) beep();} : undefined,
+      startDiscussion ? state=>{
+        const wolf=state.game;
+        if (wolf?.kind!=='wolf') return state;
+        const deadline=wolf.config.timer ? Date.now()+wolf.config.timerMinutes*60_000 : null;
+        return {...state,game:{...wolf,deadline}};
+      } : undefined);
   }
 
   return <div className={`shell ${animate ? '' : 'no-motion'}`} style={{'--accent':accent} as CSSProperties}>

@@ -4,7 +4,7 @@ import { ArrowRight, ChevronRight, Clock3, Dices, Mic2, RotateCcw, Shield, Sword
 import { motion } from 'motion/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { categories, categoryNames, metricLabels } from '../lib/catalog';
-import { maxCustomCandidates, type Blackjack, type Mission, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
+import { maxCustomCandidates, maxCustomInputLength, type Blackjack, type Mission, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
 import { unitLabel } from '../lib/player-labels';
 import {
   active, beginDecisions, decide, draw, finishBlackjack, formatScore, nextPrediction, openPrediction, parseInteger, parseScore,
@@ -87,6 +87,7 @@ export function RouletteBox({game,update,canDraw,animate}: {
   const entries = [...new Set(custom.split('\n').map(line=>line.trim()).filter(Boolean))];
   const customCountId = useId();
   const tooMany = entries.length>maxCustomCandidates;
+  const tooLong = custom.length>maxCustomInputLength;
   const selection = roulette.category==='カスタム' ? roulette.custom : categories[roulette.category];
   function spin() {
     if (!canDraw || result || !selection.length) return;
@@ -103,13 +104,17 @@ export function RouletteBox({game,update,canDraw,animate}: {
       {roulette.category==='カスタム' && <details>
         <summary>カスタム候補を編集</summary>
         <div className="stack">
-          <label className="field">1行に1候補<textarea value={custom} onChange={e=>setCustom(e.target.value)} maxLength={10000}
-            aria-invalid={tooMany || undefined} aria-describedby={customCountId}/></label>
+          <label className="field">1行に1候補<textarea value={custom} onChange={e=>setCustom(e.target.value)}
+            aria-invalid={tooMany || tooLong || undefined} aria-describedby={`${customCountId} ${customCountId}-length`}/></label>
           <p id={customCountId} className={tooMany ? 'subtle field-error' : 'subtle'}>
             有効な候補 {entries.length} / 最大 {maxCustomCandidates} 件
             {tooMany && '。候補を減らしてください。'}
           </p>
-          <Button disabled={tooMany} onClick={()=>{
+          <p id={`${customCountId}-length`} className={tooLong ? 'subtle field-error' : 'subtle'}>
+            入力文字数 {custom.length} / 最大 {maxCustomInputLength}
+            {tooLong && '。上限を超えています。入力を短くしてください。'}
+          </p>
+          <Button disabled={tooMany || tooLong} onClick={()=>{
             setCustom(entries.join('\n'));
             update({...roulette,custom:entries});
           }}>候補を保存</Button>
@@ -369,7 +374,7 @@ export function WolfPlay(props: PlayProps<Wolf>) {
         e.preventDefault();
         if (valid) {
           if (sound && game.config.timer) prepareSound();
-          update({...game,phase:'discussion',deadline:game.config.timer ? Date.now()+game.config.timerMinutes*60_000 : null});
+          update({...game,phase:'discussion',deadline:null});
         }
       }}>
         <h2>歌唱後の採点</h2><p className="subtle">対象の全指標を入力してください。得点は0〜100点で小数第3位まで、回数は0以上の整数です。</p>

@@ -58,7 +58,7 @@ button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); bac
 .quiet { background:transparent; justify-self:start; }
 .danger { color:#ffc1cd; }
 .icon-button { width:46px; padding:0; background:transparent; }
-.nav-link { border-color:transparent; background:transparent; color:#b9b2cc; font-size:.85rem; padding-inline:13px; }
+.nav-link { min-width:46px; white-space:nowrap; border-color:transparent; background:transparent; color:#b9b2cc; font-size:.85rem; padding-inline:13px; }
 .nav-link.selected { background:#262135; color:#f8ddff; border-color:#372e46; }
 .main { width:min(100%,1168px); padding:28px 24px 32px; margin-inline:auto; flex:1; }
 .inner { width:min(100%,756px); }
@@ -213,13 +213,15 @@ dialog .actions { margin-top:17px; }
 @media (max-width:420px) {
   .hero { background-image:linear-gradient(90deg,#180f27 0%,#180e26db 29%,#180e2680 63%,#180e2630),url('/stage.webp'); background-size:auto,auto 84%; background-position:center,right -50px center; }
   .hero-caption { max-width:225px; }
+  .panel { padding:14px; }
+  .secret,.celebration { padding:20px 13px; }
+}
+@media (max-width:460px) {
   .topbar nav { gap:1px; }
   .nav-link { gap:4px; padding-inline:7px; font-size:.73rem; }
   .nav-link svg { width:15px; }
   .brand { gap:7px; }
   .brand-mark { width:31px; height:31px; }
-  .panel { padding:14px; }
-  .secret,.celebration { padding:20px 13px; }
 }
 @media (max-width:345px) {
   .topbar-inner { padding-inline:12px; gap:6px; }

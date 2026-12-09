@@ -445,7 +445,7 @@ test('custom roulette rejects 101 distinct entries and persists exactly the norm
   await expect(input).toHaveAccessibleDescription(/101 \/ 最大 100 件.*減らしてください/);
   await expect(save).toBeDisabled();
   await input.fill(`  ${normalized}\n\n 候補 1 `);
-  await expect(input).toHaveAccessibleDescription('有効な候補 100 / 最大 100 件');
+  await expect(input).toHaveAccessibleDescription(/有効な候補 100 \/ 最大 100 件 入力文字数 \d+ \/ 最大 10000/);
   await save.click();
   await expect(input).toHaveValue(normalized);
   await page.getByRole('button',{name:'抽選する'}).click();
