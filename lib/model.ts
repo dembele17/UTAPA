@@ -1,12 +1,13 @@
 import { z } from 'zod';
-import { categories, categoryNames, difficulties, games, metrics } from './catalog';
+import { categories, categoryNames, difficulties, games, metrics, rouletteDeckKey } from './catalog';
 import { voteLeaders } from './votes';
 
 export const maxTimerMinutes = 60;
 export const maxCustomCandidates = 100;
 export const maxCustomInputLength = 10_000;
 export const customHistoryKey = 'カスタム';
-const legacyCustomPrefix = `[${JSON.stringify(customHistoryKey)},`;
+const retiredCategories = ['思い出','チャレンジ'];
+const deckPrefix = (category:string)=>`[${JSON.stringify(category)},`;
 
 const id = z.string().min(1);
 const natural = z.int().nonnegative();
@@ -18,6 +19,7 @@ const roulette = z.object({
   enabled: z.boolean(), mode: z.enum(['singer','round']), category: z.enum(categoryNames),
   custom: z.array(z.string().min(1)).max(maxCustomCandidates),
   drawn: z.record(z.string(), z.string().min(1)),
+  drawnCategories: z.partialRecord(z.string(),z.enum(categoryNames)).optional(),
   used: z.record(z.string(), z.array(z.string())),
 });
 const config = z.object({
@@ -93,16 +95,39 @@ export function decode(raw: string | null): Store {
       config.timerMinutes = defaults.timerMinutes;
     }
   }
-  const store = validateStore(data);
-  if (store.game && 'roulette' in store.game) {
-    const roulette = store.game.roulette;
-    const used = Object.fromEntries(Object.entries(roulette.used).filter(([key])=>!key.startsWith(legacyCustomPrefix)));
-    const legacyKey = JSON.stringify([customHistoryKey,[...new Set(roulette.custom)].sort()]);
-    const legacy = roulette.used[legacyKey];
-    if (!Object.hasOwn(used,customHistoryKey) && legacy) used[customHistoryKey]=legacy;
-    roulette.used=used;
+  if (isRecord(data) && data.version===1 && isRecord(data.game)
+    && (data.game.kind==='blackjack' || data.game.kind==='prediction')) {
+    const wheel = data.game.roulette;
+    if (isRecord(wheel) && typeof wheel.category==='string' && retiredCategories.includes(wheel.category)) {
+      wheel.category=rouletteDefaults.category;
+    }
   }
+  const store = validateStore(data);
+  if (store.game && 'roulette' in store.game) migrateRouletteHistory(store.game.roulette);
   return store;
+}
+
+function migrateRouletteHistory(wheel:Roulette) {
+  const prefixes = [...categoryNames,...retiredCategories].map(deckPrefix);
+  const used = Object.fromEntries(Object.entries(wheel.used).filter(([key])=>!prefixes.some(prefix=>key.startsWith(prefix))));
+  const custom = wheel.used[rouletteDeckKey(customHistoryKey,[...new Set(wheel.custom)])];
+  if (!Object.hasOwn(used,customHistoryKey) && custom) used[customHistoryKey]=custom;
+
+  for (const category of categoryNames) {
+    if (category===customHistoryKey) continue;
+    const candidates = new Set<string>(categories[category]);
+    const currentKey = rouletteDeckKey(category,categories[category]);
+    const stored = wheel.used[currentKey] ?? Object.entries(wheel.used)
+      .filter(([key])=>key.startsWith(deckPrefix(category))).flatMap(([,values])=>values);
+    // Carry over renamed prompts whose meaning has stayed the same.
+    const retained = stored.map(prompt=>{
+      if (category==='タイトル' && prompt==='数字が入る曲') return '数字が入るタイトル';
+      if (category==='テーマ' && prompt==='恋') return '恋愛';
+      return prompt;
+    }).filter(prompt=>candidates.has(prompt));
+    if (retained.length) used[currentKey]=[...new Set(retained)];
+  }
+  wheel.used=used;
 }
 
 export function encode(store: Store): string {

@@ -18,17 +18,44 @@ export const gameInfo = {
   },
 };
 
+// Each entry defines one drawn initial and its allowed voiced variants.
+const titleInitials = {
+  あ:'',い:'',う:'',え:'',お:'',
+  か:'が',き:'ぎ',く:'ぐ',け:'げ',こ:'ご',
+  さ:'ざ',し:'じ',す:'ず',せ:'ぜ',そ:'ぞ',
+  た:'だ',ち:'ぢ',つ:'づ',て:'で',と:'ど',
+  な:'',に:'',ぬ:'',ね:'',の:'',
+  は:'ばぱ',ひ:'びぴ',ふ:'ぶぷ',へ:'べぺ',ほ:'ぼぽ',
+  ま:'',み:'',む:'',め:'',も:'',
+  や:'',ゆ:'',よ:'',
+  ら:'',り:'',る:'',れ:'',ろ:'',わ:'',
+} as const;
+const initialPrompts = new Map(Object.entries(titleInitials).map(([initial,variants])=>[
+  `「${initial}」から始まる曲`,variants,
+]));
+
+export function titleInitialHint(prompt:string) {
+  const variants = initialPrompts.get(prompt);
+  return variants ? `※${Array.from(variants,initial=>`「${initial}」`).join('')}から始まる曲もOK！` : undefined;
+}
+
+export const rouletteTitleRule = '頭文字は曲名の読み方で判定します。英語の曲名は一般的な日本語の読み方を使います。対応する濁点・半濁点も使えます。同じ行の別の文字は使えません。選曲の判定はプレイヤー同士で行います。';
+
 export const categories = {
   年代: ['1980年代', '1990年代', '2000年代', '2010年代', '2020年代'],
-  ジャンル: ['J-POP', 'ロック', 'アニメソング', 'バラード', 'ダンス曲'],
-  タイトル: ['色が入る曲', '数字が入る曲', '英語だけのタイトル', 'ひらがなが入る曲', '季節を含む曲'],
-  アーティスト: ['ソロ', 'バンド', 'アイドル', 'ユニット', '海外アーティスト'],
-  テーマ: ['恋', '友情', '旅', '夜', '応援'],
-  思い出: ['学生時代', '初めて買った曲', '懐かしいドラマ', '家族と聴いた曲', 'ライブで聴いた曲'],
-  チャレンジ: ['低音が魅力の曲', '早口の曲', '大サビがある曲', 'デュエット曲', 'リズムが難しい曲'],
+  ジャンル: ['J-POP', 'K-POP', 'ロック', 'バラード', 'アニメソング', 'ボーカロイド', '洋楽', '演歌'],
+  タイトル: [...initialPrompts.keys(), '英語だけのタイトル', '漢字だけのタイトル', 'ひらがなだけのタイトル', 'カタカナだけのタイトル', '数字が入るタイトル'],
+  アーティスト: ['男性ソロ', '女性ソロ', '男性グループ', '女性グループ', '男女混合グループ', 'バンド', 'アイドル', '海外アーティスト'],
+  テーマ: ['恋愛', '失恋', '友情', '青春', '卒業', '応援', '春', '夏', '秋', '冬', '盛り上がる曲', '切ない曲'],
   カスタム: [],
 } as const;
-export const categoryNames = Object.keys(categories) as [keyof typeof categories, ...(keyof typeof categories)[]];
+export type Category = keyof typeof categories;
+export const categoryNames = Object.keys(categories) as Category[];
+
+export function rouletteDeckKey(category:Category, candidates:readonly string[]) {
+  return JSON.stringify([category,[...candidates].sort()]);
+}
+
 export const metrics = ['score', 'scoop', 'kobushi', 'vibrato'] as const;
 export type Metric = typeof metrics[number];
 export const metricLabels = {score:'総合得点',scoop:'しゃくり回数',kobushi:'こぶし回数',vibrato:'ビブラート回数'};

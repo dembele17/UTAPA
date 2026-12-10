@@ -3,7 +3,7 @@
 import { ArrowRight, ChevronRight, Clock3, Dices, Mic2, RotateCcw, Shield, Swords, Trophy, Vote } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { categories, categoryNames, metricLabels } from '../lib/catalog';
+import { categories, categoryNames, metricLabels, titleInitialHint } from '../lib/catalog';
 import { maxCustomCandidates, maxCustomInputLength, type Blackjack, type Mission, type Prediction, type Roulette, type Session, type Wolf } from '../lib/model';
 import { unitLabel } from '../lib/player-labels';
 import {
@@ -48,7 +48,7 @@ export function beep() {
   oscillator.stop(context.currentTime+0.18);
 }
 
-function DrawResult({value,spinning,finish}: {value:string,spinning:boolean,finish:()=>void}) {
+function DrawResult({value,hint,spinning,finish}: {value:string,hint?:string,spinning:boolean,finish:()=>void}) {
   const [expanded,setExpanded] = useState(false);
   const [clipped,setClipped] = useState(false);
   const preview = useRef<HTMLParagraphElement>(null);
@@ -65,10 +65,11 @@ function DrawResult({value,spinning,finish}: {value:string,spinning:boolean,fini
   },[expanded]);
 
   return <>
-    <motion.div role="status" className="draw" initial={spinning ? {rotateX:-280,scale:0.7,opacity:0.5} : false}
+    <motion.div role="status" className="draw" aria-describedby={hint ? `${id}-hint` : undefined} initial={spinning ? {rotateX:-280,scale:0.7,opacity:0.5} : false}
       animate={{rotateX:0,scale:1,opacity:1}} transition={{duration:0.75,ease:'easeOut'}} onAnimationComplete={finish}>
       <p id={id} ref={preview} className={expanded ? 'draw-full' : 'draw-preview'} tabIndex={expanded ? 0 : undefined}>{value}</p>
     </motion.div>
+    {hint && <p id={`${id}-hint`} className="subtle">{hint}</p>}
     {(clipped || expanded) && <Button aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}>
       {expanded ? '候補の全文を閉じる' : '候補の全文を表示'}
     </Button>}
@@ -81,6 +82,7 @@ export function RouletteBox({game,update,canDraw,animate}: {
   const roulette = game.roulette;
   const key = rouletteKey(game);
   const result = roulette.drawn[key];
+  const hint = result && roulette.drawnCategories?.[key]==='タイトル' ? titleInitialHint(result) : undefined;
   const lockMode = !canDraw || !!Object.keys(roulette.drawn).length;
   const [custom,setCustom] = useState(roulette.custom.join('\n'));
   const [spinning,setSpinning] = useState(false);
@@ -120,7 +122,7 @@ export function RouletteBox({game,update,canDraw,animate}: {
           }}>候補を保存</Button>
         </div>
       </details>}
-      {result ? <DrawResult key={result} value={result} spinning={spinning} finish={()=>setSpinning(false)}/>
+      {result ? <DrawResult key={result} value={result} hint={hint} spinning={spinning} finish={()=>setSpinning(false)}/>
         : canDraw && <Button onClick={spin} disabled={!selection.length}><Dices size={18}/> 抽選する</Button>}
     </>}
   </section>;

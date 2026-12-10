@@ -1,5 +1,5 @@
 import { newId } from "./id";
-import { categories, thresholds, type Game, type Metric } from './catalog';
+import { categories, rouletteDeckKey, thresholds, type Game, type Metric } from './catalog';
 import { voteLeaders } from './votes';
 import { customHistoryKey, rouletteDefaults, type Blackjack, type Config, type Mission, type Player, type Prediction, type Roulette, type Session, type Store, type Unit, type Wolf } from './model';
 
@@ -95,7 +95,7 @@ export function missionMet(mission: Mission, value: number) {
 
 export function startGame(kind: Game, units: Unit[], participants: string[], config: Config, priorRoulette = rouletteDefaults): Session {
   const base = {id:newId(),units,participants,config,round:1,credited:false};
-  const song = {roulette:{...priorRoulette,drawn:{},used:{}},singer:'',scoreInput:''};
+  const song = {roulette:{...priorRoulette,drawn:{},drawnCategories:{},used:{}},singer:'',scoreInput:''};
   if (kind === 'blackjack') return {...base,...song,kind,phase:'songs',turn:0,scores:[],cursor:0,voters:[],decisions:{},winners:[],
     standings:units.map(unit => ({id:unit.id,total:0,songs:0,status:'HIT'}))};
   if (kind === 'prediction') return {...base,...song,kind,phase:'song',turn:0,included:false,cursor:0,voters:[],guesses:{},actual:0};
@@ -108,15 +108,15 @@ export function rouletteKey(game: Blackjack | Prediction) {
 }
 
 export function draw(roulette: Roulette, key: string, random = Math.random): Roulette {
-  if (!roulette.enabled || roulette.drawn[key]) return roulette;
+  if (!roulette.enabled || roulette.drawn[key] || !Object.hasOwn(categories,roulette.category)) return roulette;
   const candidates = [...new Set(roulette.category === 'カスタム' ? roulette.custom : categories[roulette.category])];
   if (!candidates.length) return roulette;
-  const deck = roulette.category===customHistoryKey ? customHistoryKey : JSON.stringify([roulette.category,[...candidates].sort()]);
+  const deck = roulette.category===customHistoryKey ? customHistoryKey : rouletteDeckKey(roulette.category,candidates);
   const used = roulette.used[deck] || [];
   const remaining = candidates.filter(value => !used.includes(value));
   const pool = remaining.length ? remaining : candidates;
   const value = pool[Math.floor(random() * pool.length)];
-  return {...roulette,drawn:{...roulette.drawn,[key]:value},used:{...roulette.used,[deck]:[...(remaining.length ? used : []),value]}};
+  return {...roulette,drawn:{...roulette.drawn,[key]:value},drawnCategories:{...roulette.drawnCategories,[key]:roulette.category},used:{...roulette.used,[deck]:[...(remaining.length ? used : []),value]}};
 }
 
 export const target = (game: Blackjack) => game.config.targetMode ? game.config.target : 21;
@@ -159,7 +159,7 @@ export function finishBlackjack(game: Blackjack): Blackjack {
     && winners.length === 1 && winners[0] === singing[0].id;
   if (!singing.length || loneLead) return {...game,phase:'result',winners};
   return {...game,phase:'songs',round:game.round+1,scores:[],scoreInput:'',turn:0,singer:'',decisions:{},voters:[],cursor:0,
-    roulette:{...game.roulette,drawn:{}}};
+    roulette:{...game.roulette,drawn:{},drawnCategories:{}}};
 }
 
 export function openPrediction(game: Prediction, included: boolean): Prediction {
@@ -179,7 +179,7 @@ export function predictionRanking(game: Prediction) {
 
 export function nextPrediction(game: Prediction): Prediction {
   return {...game,phase:'song',round:game.round+1,turn:(game.turn+1)%game.units.length,
-    roulette:{...game.roulette,drawn:{}},singer:'',scoreInput:'',voters:[],included:false,cursor:0,guesses:{},actual:0,credited:false};
+    roulette:{...game.roulette,drawn:{},drawnCategories:{}},singer:'',scoreInput:'',voters:[],included:false,cursor:0,guesses:{},actual:0,credited:false};
 }
 
 export function voteOptions(game: Wolf) {

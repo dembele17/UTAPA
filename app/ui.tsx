@@ -3,7 +3,7 @@
 import { ArrowRight, CircleHelp, LockKeyhole, Mic2, ScanLine, Spade, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { gameInfo, type Game } from '../lib/catalog';
+import { gameInfo, rouletteTitleRule, type Game } from '../lib/catalog';
 import { normalizeNumericInput, readNumericInput } from '../lib/rules';
 
 export const gameIcons = {blackjack:Spade,prediction:ScanLine,wolf:Users};
@@ -36,6 +36,7 @@ export function Tutorial({game,close,onStart}: {game:Game,close:()=>void,onStart
   return <Sheet title={gameInfo[game].name} close={close}>
     <p className="eyebrow"><CircleHelp size={15}/> 遊び方</p>
     <ol className="steps">{gameInfo[game].rules.map(rule=><li key={rule}>{rule}</li>)}</ol>
+    {game!=='wolf' && <section className="stack"><h3>選曲ルーレット</h3><p className="subtle">{rouletteTitleRule}</p></section>}
     {onStart && <div className="actions"><Primary onClick={onStart}>わかった <ArrowRight size={17}/></Primary><Button onClick={onStart}>スキップ</Button></div>}
   </Sheet>;
 }

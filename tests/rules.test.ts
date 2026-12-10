@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { categories, categoryNames, rouletteDeckKey, titleInitialHint } from '../lib/catalog';
 import { decode, defaults, encode, initial, rouletteDefaults, type Blackjack, type Prediction, type Roulette, type Wolf } from '../lib/model';
 import { playerLabels } from '../lib/player-labels';
 import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, makeMissions, missionMet, nextPrediction,
@@ -246,4 +247,66 @@ test('legacy custom history is carried over only for the matching candidate set'
   const ambiguous=decode(JSON.stringify({...store,game:{...store.game,roulette:{...roulette,custom:['A','C']}}})).game as Prediction;
   assert.deepEqual(ambiguous.roulette.drawn,{'1':'A'});
   assert.deepEqual(ambiguous.roulette.used,{});
+});
+
+test('roulette catalog has the exact expanded decks and one canonical entry per initial',()=>{
+  assert.deepEqual(categoryNames,['年代','ジャンル','タイトル','アーティスト','テーマ','カスタム']);
+  assert.deepEqual(Object.values(categories).map(candidates=>candidates.length),[5,8,49,8,12,0]);
+  assert.equal(Object.values(categories).reduce((sum,deck)=>sum+deck.length,0),82);
+  for (const deck of Object.values(categories)) assert.equal(new Set(deck).size,deck.length);
+  const expected='あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわ';
+  assert.deepEqual(categories.タイトル.slice(0,44),Array.from(expected,kana=>`「${kana}」から始まる曲`));
+  const allowed={か:'が',き:'ぎ',く:'ぐ',け:'げ',こ:'ご',さ:'ざ',し:'じ',す:'ず',せ:'ぜ',そ:'ぞ',
+    た:'だ',ち:'ぢ',つ:'づ',て:'で',と:'ど',は:'ばぱ',ひ:'びぴ',ふ:'ぶぷ',へ:'べぺ',ほ:'ぼぽ'};
+  for (const [kana,variants] of Object.entries(allowed)) {
+    assert.equal(titleInitialHint(`「${kana}」から始まる曲`),`※${[...variants].map(variant=>`「${variant}」`).join('')}から始まる曲もOK！`);
+    for (const variant of variants) assert(!categories.タイトル.includes(`「${variant}」から始まる曲`));
+  }
+  assert.equal(titleInitialHint('「あ」から始まる曲'),undefined);
+  assert.equal(titleInitialHint('英語だけのタイトル'),undefined);
+});
+
+test('every expanded built-in deck cycles once before a repeat and stores bare prompts',()=>{
+  for (const category of categoryNames) {
+    if (category==='カスタム') continue;
+    let roulette:Roulette={...rouletteDefaults,enabled:true,category};
+    for (let i=0;i<categories[category].length;i++) roulette=draw(roulette,String(i),()=>0);
+    assert.deepEqual(Object.values(roulette.drawn),categories[category]);
+    assert.deepEqual(roulette.used[rouletteDeckKey(category,categories[category])],categories[category]);
+    assert.equal(draw(roulette,'next',()=>0).drawn.next,categories[category][0]);
+  }
+});
+
+test('retired categories and expanded histories migrate without losing the game or its last draw',()=>{
+  const game=startGame('blackjack',group(players,2,()=>0),participants,{...defaults,team:true}) as Blackjack;
+  const history={
+    '["ジャンル",["J-POP","アニメソング","ダンス曲","バラード","ロック"]]':['J-POP','ダンス曲'],
+    '["タイトル",["ひらがなが入る曲","季節を含む曲","数字が入る曲","色が入る曲","英語だけのタイトル"]]':['数字が入る曲','英語だけのタイトル'],
+    '["テーマ",["友情","夜","恋","応援","旅"]]':['恋','応援','夜'],
+    '["思い出",["学生時代"]]':['学生時代'],
+    'カスタム':['既出'],
+  };
+  for (const category of ['思い出','チャレンジ']) {
+    const roulette={...game.roulette,category,enabled:true,mode:'round',used:history,custom:['既出','未抽選'],drawn:{1:'旧お題'}};
+    const old={...initial,revision:'legacy',players:players.map(p=>({...p,points:10})),game:{...game,roulette}};
+    const migrated=decode(JSON.stringify(old));
+    assert.deepEqual(migrated.players,old.players);
+    assert.equal(migrated.revision,old.revision);
+    const restored=(migrated.game as Blackjack).roulette;
+    assert.deepEqual(migrated.game,{...old.game,roulette:restored});
+    assert.equal(restored.category,'年代');
+    assert.deepEqual(restored.drawn,{1:'旧お題'});
+    assert.deepEqual(restored.custom,roulette.custom);
+    assert.deepEqual(restored.used,{
+      'カスタム':['既出'],
+      [rouletteDeckKey('ジャンル',categories.ジャンル)]:['J-POP'],
+      [rouletteDeckKey('タイトル',categories.タイトル)]:['数字が入るタイトル','英語だけのタイトル'],
+      [rouletteDeckKey('テーマ',categories.テーマ)]:['恋愛','応援'],
+    });
+    assert.equal(draw(restored,'1',()=>0),restored);
+    assert.equal(draw({...restored,category:'ジャンル'},'2',()=>0).drawn['2'],'K-POP');
+    assert.equal(draw({...restored,category:'カスタム'},'2',()=>0).drawn['2'],'未抽選');
+    assert.deepEqual(decode(encode(migrated)),migrated);
+    assert.throws(()=>decode(JSON.stringify({...old,game:{...old.game,roulette:{...roulette,category:'無効'}}})));
+  }
 });
