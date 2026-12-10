@@ -59,7 +59,10 @@ export default function Setup({kind,players,labels,prior,add,back,launch}: {
         {config.team && <label className="field">チーム内の歌唱者<select value={String(config.rotation)} onChange={e=>change({rotation:e.target.value==='true'})}><option value="true">順番制</option><option value="false">自由選択</option></select></label>}
       </>}
       {kind==='wolf' && <>
-        <label className="field">ミッション難易度<select value={config.difficulty} onChange={e=>change({difficulty:e.target.value as typeof config.difficulty})}>{difficulties.map(level=><option key={level}>{level}</option>)}</select></label>
+        <div className="field">
+          <label className="field">ミッション難易度<select aria-describedby="mission-difficulty-hint" value={config.difficulty} onChange={e=>change({difficulty:e.target.value as typeof config.difficulty})}>{difficulties.map(level=><option key={level}>{level}</option>)}</select></label>
+          <small id="mission-difficulty-hint" className="subtle">対立型では難易度に関係なく共通の閾値を使います。</small>
+        </div>
         <fieldset className="stack"><legend>採点に使う項目</legend><p className="subtle">採点機に表示されない項目は外してください。ビブラートは秒数ではなく回数を使います。</p>
           {metrics.map(metric=><Toggle key={metric} checked={config.metrics.includes(metric)} onChange={on=>{
             if (on) change({metrics:metrics.filter(item=>item===metric || config.metrics.includes(item))});

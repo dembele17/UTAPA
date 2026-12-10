@@ -1,5 +1,5 @@
 import { newId } from "./id";
-import { categories, rouletteDeckKey, thresholds, type Game, type Metric } from './catalog';
+import { categories, independentThresholds, missionDifficulties, opposedThresholds, rouletteDeckKey, type Game, type Metric } from './catalog';
 import { voteLeaders } from './votes';
 import { customHistoryKey, rouletteDefaults, type Blackjack, type Config, type Mission, type Player, type Prediction, type Roulette, type Session, type Store, type Unit, type Wolf } from './model';
 
@@ -60,27 +60,65 @@ export function defaultWolves(count: number) {
 }
 export const maxWolves = (count: number) => Math.max(1, Math.floor((count-1)/2));
 
+const independentWeights = {gte:4,lte:4,range:2} as const;
+type IndependentCondition = keyof typeof independentWeights;
+type IndependentMission = Mission & {condition:IndependentCondition};
+
+function sampleWeighted<T>(choices: readonly {value:T;weight:number}[], random: () => number): T {
+  let remaining = random() * choices.reduce((total,choice)=>total+choice.weight,0);
+  for (const {value,weight} of choices) {
+    if (remaining < weight) return value;
+    remaining -= weight;
+  }
+  throw new Error('No weighted mission choice');
+}
+
+function independentInterval(mission: IndependentMission, max: number): readonly [number,number] {
+  switch (mission.condition) {
+    case 'gte': return [mission.threshold,max];
+    case 'lte': return [0,mission.threshold];
+    case 'range': return [mission.threshold,mission.upper];
+  }
+}
+
+function singleMetricPair(choices: readonly {value:IndependentMission;weight:number}[], random: () => number) {
+  const max = choices[0].value.metric === 'score' ? 100_000 : Number.MAX_SAFE_INTEGER;
+  const pairs = choices.flatMap((first,index)=>choices.slice(index+1).flatMap(second=>{
+    const [left,right] = [independentInterval(first.value,max),independentInterval(second.value,max)]
+      .sort(([a],[b])=>a-b);
+    const identical = left[0]===right[0] && left[1]===right[1];
+    // Scores are stored in thousandths and counts are integers. Adjacent intervals can be complements.
+    const complementary = left[0]===0 && right[1]===max && left[1]+1===right[0];
+    return identical || complementary ? [] : [{value:[first.value,second.value] as const,weight:first.weight*second.weight}];
+  }));
+  return sampleWeighted(pairs,random);
+}
+
 export function makeMissions(config: Config, random = Math.random): Wolf['missions'] {
   const choose = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
-  const difficulty = config.difficulty === 'RANDOM' ? choose(['EASY','NORMAL','HARD'] as const) : config.difficulty;
-  const table = thresholds[difficulty];
-  const citizenMetric = choose(config.metrics);
-  const threshold = table[citizenMetric];
+  const enabled = [...new Set(config.metrics)];
+  const assign = (first: Mission, second: Mission) =>
+    random() < 0.5 ? {citizen:first,wolf:second} : {citizen:second,wolf:first};
   if (random() < 0.5) {
-    const high: Mission = {metric:citizenMetric, condition:'gte',threshold,upper:threshold};
-    const low: Mission = {...high, condition:'lt'};
-    return random() < 0.5 ? {citizen:high,wolf:low} : {citizen:low,wolf:high};
+    const metric = choose(enabled);
+    const threshold = choose(opposedThresholds[metric]);
+    return assign({metric,condition:'gte',threshold,upper:threshold},{metric,condition:'lt',threshold,upper:threshold});
   }
-  const make = (metric: Metric): Mission => {
-    const value = table[metric];
-    return {metric, condition:choose(['gte','lte','eq','range'] as const), threshold:value,
-      upper:metric === 'score' ? Math.min(100_000,value+5_000) : value+2};
+  const difficulty = config.difficulty === 'RANDOM' ? choose(missionDifficulties) : config.difficulty;
+  const table = independentThresholds[difficulty];
+  const choicesFor = (metric: Metric): {value:IndependentMission;weight:number}[] => {
+    const [lower,upper] = table.range[metric];
+    return [
+      {value:{metric,condition:'gte',threshold:table.gte[metric],upper:table.gte[metric]},weight:independentWeights.gte},
+      {value:{metric,condition:'lte',threshold:table.lte[metric],upper:table.lte[metric]},weight:independentWeights.lte},
+      {value:{metric,condition:'range',threshold:lower,upper},weight:independentWeights.range},
+    ];
   };
-  const wolfMetric = choose(config.metrics.filter(metric => metric !== citizenMetric));
-  if (wolfMetric) return {citizen:make(citizenMetric),wolf:make(wolfMetric)};
-  // With one enabled metric both independent conditions share a satisfying boundary.
-  return {citizen:{metric:citizenMetric,condition:'gte',threshold,upper:threshold},
-    wolf:{metric:citizenMetric,condition:'lte',threshold,upper:threshold}};
+  if (enabled.length===1) return assign(...singleMetricPair(choicesFor(enabled[0]),random));
+
+  const citizen = choose(enabled);
+  const wolf = choose(enabled.filter(metric=>metric!==citizen));
+  return {citizen:sampleWeighted(choicesFor(citizen),random),wolf:sampleWeighted(choicesFor(wolf),random)};
 }
 
 export function missionMet(mission: Mission, value: number) {

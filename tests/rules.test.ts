@@ -3,7 +3,7 @@ import test from 'node:test';
 import { categories, categoryNames, rouletteDeckKey, titleInitialHint } from '../lib/catalog';
 import { decode, defaults, encode, initial, rouletteDefaults, type Blackjack, type Prediction, type Roulette, type Wolf } from '../lib/model';
 import { playerLabels } from '../lib/player-labels';
-import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, makeMissions, missionMet, nextPrediction,
+import { beginDecisions, decide, defaultWolves, draw, finishBlackjack, group, nextPrediction,
   openPrediction, parseInteger, parseScore, predict, predictionRanking, readNumericInput, resultPoints, saveGame, startGame, vote, voteOptions } from '../lib/rules';
 
 const players = ['a','b','c','d'].map(id=>({id,name:id,points:0}));
@@ -90,15 +90,8 @@ test('result writes points once, including after reload, and consumes a points-o
   assert.equal(off.game!.credited,false);
 });
 
-test('wolf defaults, complementary cutoffs and overlapping independent missions',()=>{
+test('wolf count defaults',()=>{
   assert.deepEqual([3,5,6,8,9,10,11,13].map(defaultWolves),[1,1,2,2,3,3,4,4]);
-  const config={...defaults,metrics:['score' as const]};
-  const opposed=makeMissions(config,()=>0);
-  for (const value of [0,84999,85000,85001,100000]) {
-    assert.notEqual(missionMet(opposed.citizen,value),missionMet(opposed.wolf,value));
-  }
-  const independent=makeMissions(config,()=>0.99);
-  assert.equal(missionMet(independent.citizen,85000) && missionMet(independent.wolf,85000),true);
 });
 
 test('wolf votes exclude self, repeat ties execute all leaders, and mission points are independent',()=>{

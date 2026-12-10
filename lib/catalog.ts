@@ -14,7 +14,7 @@ export const gameInfo = {
   wolf: {
     name: 'カラオケ人狼', english: 'KARAOKE WEREWOLF', color: '#fb7185', min: 3,
     description: '歌に隠れた人狼を見破れ。',
-    rules: ['端末を回し、役職と陣営ミッションを確認します。全員が知る1曲をリレー歌唱してください。', '採点を入力し、議論のあと秘密投票。最多得票者を処刑し、同票は1回だけ決選投票します。', 'ミッション達成で陣営各人+3 pt。人狼を1人でも処刑すれば市民、処刑できなければ人狼にさらに各人+3 pt。'],
+    rules: ['端末を回し、役職と自分の陣営ミッションを確認します。全員が知る1曲をリレー歌唱してください。', '採点を入力し、議論のあと秘密投票。最多得票者を処刑し、同票は1回だけ決選投票します。', 'ミッションの達成結果は投票後に公開します。ミッション達成で陣営各人+3 pt。人狼を1人でも処刑すれば市民、処刑できなければ人狼にさらに各人+3 pt。'],
   },
 };
 
@@ -59,10 +59,34 @@ export function rouletteDeckKey(category:Category, candidates:readonly string[])
 export const metrics = ['score', 'scoop', 'kobushi', 'vibrato'] as const;
 export type Metric = typeof metrics[number];
 export const metricLabels = {score:'総合得点',scoop:'しゃくり回数',kobushi:'こぶし回数',vibrato:'ビブラート回数'};
-export const thresholds = {
-  EASY: {score:75_000,scoop:5,kobushi:2,vibrato:2},
-  NORMAL: {score:85_000,scoop:10,kobushi:5,vibrato:5},
-  HARD: {score:90_000,scoop:20,kobushi:10,vibrato:10},
-};
-export const difficulties = ['EASY','NORMAL','HARD','RANDOM'] as const;
+export const opposedThresholds = {
+  score:[75_000,80_000,85_000,90_000],
+  scoop:[5,10,15,20],
+  kobushi:[2,4,6,8],
+  vibrato:[2,4,6,8],
+} as const satisfies Record<Metric,readonly number[]>;
+
+export const missionDifficulties = ['EASY','NORMAL','HARD'] as const;
+export const difficulties = [...missionDifficulties,'RANDOM'] as const;
+export const independentThresholds = {
+  EASY:{
+    gte:{score:75_000,scoop:5,kobushi:2,vibrato:2},
+    lte:{score:90_000,scoop:20,kobushi:10,vibrato:10},
+    range:{score:[70_000,90_000],scoop:[0,20],kobushi:[0,10],vibrato:[0,10]},
+  },
+  NORMAL:{
+    gte:{score:80_000,scoop:10,kobushi:4,vibrato:5},
+    lte:{score:85_000,scoop:10,kobushi:5,vibrato:5},
+    range:{score:[75_000,85_000],scoop:[5,15],kobushi:[2,8],vibrato:[2,8]},
+  },
+  HARD:{
+    gte:{score:85_000,scoop:15,kobushi:6,vibrato:8},
+    lte:{score:80_000,scoop:5,kobushi:2,vibrato:2},
+    range:{score:[80_000,85_000],scoop:[8,12],kobushi:[3,5],vibrato:[3,5]},
+  },
+} as const satisfies Record<typeof missionDifficulties[number],{
+  gte:Record<Metric,number>;
+  lte:Record<Metric,number>;
+  range:Record<Metric,readonly [number,number]>;
+}>;
 export const teamColors = ['#a78bfa','#38bdf8','#fb7185','#fbbf24','#34d399','#f472b6'];

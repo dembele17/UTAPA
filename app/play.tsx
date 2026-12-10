@@ -288,11 +288,13 @@ export function PredictionPlay({game,labels,update,animate,home}: PlayProps<Pred
 }
 
 function missionText(mission:Mission) {
-  const value = (number:number)=>mission.metric==='score' ? formatScore(number) : String(number);
-  const label = metricLabels[mission.metric];
-  if (mission.condition==='range') return `${label}を ${value(mission.threshold)}〜${value(mission.upper)} にする`;
+  const isScore = mission.metric==='score';
+  const value = (number:number)=>String(isScore ? number/1000 : number);
+  const label = metricLabels[mission.metric].replace(/回数$/,'');
+  const unit = isScore ? '点' : '回';
+  if (mission.condition==='range') return `${label}${value(mission.threshold)}〜${value(mission.upper)}${unit}`;
   const suffix = {gte:'以上',lte:'以下',lt:'未満',eq:'ちょうど'}[mission.condition];
-  return `${label}を ${value(mission.threshold)} ${suffix}にする`;
+  return `${label}${value(mission.threshold)}${unit}${suffix}`;
 }
 
 function Discussion({game,update,sound,animate}: {game:Wolf,update:(game:Wolf)=>void,sound:boolean,animate:boolean}) {
