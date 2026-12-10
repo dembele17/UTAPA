@@ -186,6 +186,38 @@ test('totals rejects missing scores in both storage directions but tolerates inv
   }
 });
 
+test('first ballot round-trips with zero, one, and all but the last vote',()=>{
+  const game={...startGame('wolf',units.slice(0,3),participants.slice(0,3),defaults) as Wolf,phase:'vote' as const};
+  const one=vote(game,'b');
+  for (const current of [game,one,vote(one,'a')]) {
+    const store={...initial,players,game:current};
+    assert.deepEqual(decode(JSON.stringify(store)),store);
+    assert.deepEqual(JSON.parse(encode(store)),store);
+  }
+});
+
+test('first ballot rejects inconsistent progress and invalid votes in both storage directions',()=>{
+  const game={...startGame('wolf',units.slice(0,3),participants.slice(0,3),defaults) as Wolf,phase:'vote' as const,cursor:1};
+  const invalidBallots: [string,Wolf['ballots']][] = [
+    ['missing',[]],
+    ['too many',[['b','a']]],
+    ['second round',[['b'],['a']]],
+    ['empty second round',[['b'],[]]],
+    ['own vote',[['a']]],
+    ['registered non-participant',[['d']]],
+    ['unknown ID',[['missing']]],
+    ['abstention',[[null]]],
+  ];
+  for (const [reason,ballots] of invalidBallots) {
+    const store={...initial,players,game:{...game,ballots}};
+    assert.throws(()=>decode(JSON.stringify(store)),/Invalid first ballot/,reason);
+    assert.throws(()=>encode(store),/Invalid first ballot/,reason);
+  }
+  const missingSecond={...initial,players,game:{...game,cursor:2,ballots:[['b']]}};
+  assert.throws(()=>decode(JSON.stringify(missingSecond)));
+  assert.throws(()=>encode(missingSecond));
+});
+
 test('runoff accepts a real version 1 in-progress ballot and rejects invalid candidates, votes and cursor',()=>{
   const game={...startGame('wolf',units.slice(0,3),participants.slice(0,3),defaults) as Wolf,phase:'vote' as const};
   const runoff=vote(vote(vote(vote(game,'b'),'c'),'a'),'b');

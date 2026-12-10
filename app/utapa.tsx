@@ -236,7 +236,7 @@ export default function Utapa() {
     setScreen('play');
   }
 
-  function update(next:Session) {
+  function update(next:Session,afterSave?:()=>void) {
     if (!game || next===game) return;
     const result=next.phase==='result' && game.phase!=='result';
     const progress=next.phase!==game.phase || next.cursor!==game.cursor || next.round!==game.round
@@ -244,8 +244,13 @@ export default function Utapa() {
         || next.roulette.drawn!==game.roulette.drawn));
     const startDiscussion=game.kind==='wolf' && game.phase==='sing' && next.kind==='wolf' && next.phase==='discussion';
     if (result && store?.sound) prepareSound();
-    commit(state=>state.game===game ? saveGame(state,next) : state,
-      progress ? ()=>{if(result && store?.sound) beep();} : undefined,
+    commit(state=>{
+      if (state.game!==game) return state;
+      return result ? saveGame(state,next) : {...state,game:next};
+    }, progress || afterSave ? ()=>{
+      if (result && store?.sound) beep();
+      afterSave?.();
+    } : undefined,
       startDiscussion ? state=>{
         const wolf=state.game;
         if (wolf?.kind!=='wolf') return state;
@@ -254,6 +259,7 @@ export default function Utapa() {
       } : undefined);
   }
 
+  const savingStatus = saving && <p className="loading saving-status" role="status">保存中…</p>;
   return <div className={`shell ${animate ? '' : 'no-motion'}`} style={{'--accent':accent} as CSSProperties}>
     <header className="topbar">
       <div className="topbar-inner">
@@ -322,7 +328,7 @@ export default function Utapa() {
           <Button className="danger" disabled={!store.players.length} onClick={()=>setConfirmation({title:'全プレイヤーを削除しますか？',body:game ? '登録名とポイントを削除し、進行中のゲームも終了します。' : 'この端末の登録名とポイントを削除します。',action:()=>commit(state=>({...state,players:[],game:null}))})}>名前とポイントを全削除</Button>
         </div></section>
       </div>}
-      {store && screen==='settings' && <div className="flow">
+      {store && screen==='settings' && <fieldset className="flow" disabled={saving}>
         {game && <Button onClick={resumeGame} className="quiet"><ArrowLeft size={17}/> ゲームに戻る</Button>}
         <Heading eyebrow="PREFERENCES" title="設定"/>
         <section className="panel stack">
@@ -330,19 +336,20 @@ export default function Utapa() {
           <Toggle checked={store.sound} onChange={sound=>{commit(state=>({...state,sound}));if(sound) beep();}}>効果音</Toggle>
           <Toggle checked={store.motion} onChange={motion=>commit(state=>({...state,motion}))}>画面演出</Toggle>
         </section>
-        {game && 'roulette' in game && <RouletteBox game={game} update={roulette=>update({...game,roulette})} canDraw={game.phase==='songs' || game.phase==='song'} animate={animate}/>}
+        {savingStatus}
+        {game && 'roulette' in game && <RouletteBox game={game} update={(roulette,afterSave)=>update({...game,roulette},afterSave)} canDraw={game.phase==='songs' || game.phase==='song'} animate={animate}/>}
         <section className="panel stack"><h2><WifiOff size={19}/> オフラインプレイ</h2>
           <p role="status">{offlineMessages[offline.status]}</p>
           {offline.status==='unavailable' && process.env.NODE_ENV==='production' && <Button disabled={offline.repairing} onClick={offline.repair}>{offline.repairing ? '準備中…' : 'オフライン用ファイルを再取得'}</Button>}
           <p className="subtle">最初にオンラインで開いてください。端末の空き容量などにより、ブラウザがキャッシュを削除することがあります。</p>
         </section>
         <section className="panel stack"><h2>遊び方</h2>{games.map(game=><Button key={game} onClick={()=>setHelp({game,first:false})}><CircleHelp size={18}/>{gameInfo[game].name}</Button>)}</section>
-      </div>}
+      </fieldset>}
       {store && currentGame && <div className="game-toolbar"><span><MicMark/>{gameInfo[currentGame].name}</span><Button className="icon-button" aria-label="ルールを見る" onClick={()=>setHelp({game:currentGame,first:false})}><CircleHelp size={21}/></Button></div>}
       {store && screen==='setup' && <Setup key={kind} {...{kind,prior,labels}} players={store.players} add={addPlayer} back={()=>prior ? resumeGame() : navigate('home')} launch={game=>{
         if (!saving) commit(state=>saveGame(state,game),()=>setScreen('play'));
       }}/>}
-      {store && saving && <p className="loading saving-status" role="status">保存中…</p>}
+      {store && screen!=='settings' && savingStatus}
       {store && screen==='play' && game && !(saving && secretPhases.includes(game.phase)) && <fieldset className="flow" disabled={saving} key={game.id}>
         {game.kind==='blackjack' && <BlackjackPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}
         {game.kind==='prediction' && <PredictionPlay labels={labels} sound={store.sound} {...{game,update,animate,home,replay,configure}}/>}

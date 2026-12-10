@@ -14,7 +14,7 @@ import { voteCounts } from '../lib/votes';
 import { Button, Confetti, Heading, PointsNumber, Primary, ScoreField, Secret, Toggle } from './ui';
 
 type PlayProps<T extends Session> = {
-  game:T; labels:ReadonlyMap<string,string>; update:(game:T)=>void; animate:boolean; sound:boolean;
+  game:T; labels:ReadonlyMap<string,string>; update:(game:T,afterSave?:()=>void)=>void; animate:boolean; sound:boolean;
   home:()=>void; replay:()=>void; configure:()=>void;
 };
 
@@ -77,7 +77,7 @@ function DrawResult({value,hint,spinning,finish}: {value:string,hint?:string,spi
 }
 
 export function RouletteBox({game,update,canDraw,animate}: {
-  game:Blackjack|Prediction; update:(roulette:Roulette)=>void; canDraw:boolean; animate:boolean;
+  game:Blackjack|Prediction; update:(roulette:Roulette,afterSave?:()=>void)=>void; canDraw:boolean; animate:boolean;
 }) {
   const roulette = game.roulette;
   const key = rouletteKey(game);
@@ -116,10 +116,9 @@ export function RouletteBox({game,update,canDraw,animate}: {
             入力文字数 {custom.length} / 最大 {maxCustomInputLength}
             {tooLong && '。上限を超えています。入力を短くしてください。'}
           </p>
-          <Button disabled={tooMany || tooLong} onClick={()=>{
-            setCustom(entries.join('\n'));
-            update({...roulette,custom:entries});
-          }}>候補を保存</Button>
+          <Button disabled={tooMany || tooLong} onClick={()=>
+            update({...roulette,custom:entries},()=>setCustom(entries.join('\n')))
+          }>候補を保存</Button>
         </div>
       </details>}
       {result ? <DrawResult key={result} value={result} hint={hint} spinning={spinning} finish={()=>setSpinning(false)}/>
@@ -166,7 +165,7 @@ export function BlackjackPlay({game,labels,update,animate,home,replay,configure}
   const goal = game.config.targetMode ? formatScore(target(game)) : target(game);
   const status = active(game);
   const name = (id:string)=>unitLabel(game.units.find(unit=>unit.id===id),labels);
-  const roulette = game.phase !== 'result' && <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='songs'} animate={animate} update={roulette=>update({...game,roulette})}/>;
+  const roulette = game.phase !== 'result' && <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='songs'} animate={animate} update={(roulette,afterSave)=>update({...game,roulette},afterSave)}/>;
   if (game.phase==='songs') {
     const current = status[game.turn];
     const unit = game.units.find(unit=>unit.id===current.id)!;
@@ -248,7 +247,7 @@ export function PredictionPlay({game,labels,update,animate,home}: PlayProps<Pred
   const unit = game.units[game.turn];
   const singer = game.singer || unit.members[0];
   const name = (id:string)=>unitLabel(game.units.find(unit=>unit.id===id),labels);
-  const roulette = <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='song'} animate={animate} update={roulette=>update({...game,roulette})}/>;
+  const roulette = <RouletteBox key={rouletteKey(game)} game={game} canDraw={game.phase==='song'} animate={animate} update={(roulette,afterSave)=>update({...game,roulette},afterSave)}/>;
   if (game.phase==='song') return <>
     <Heading eyebrow={`第 ${game.round} 曲`} title="歌唱者と選曲"/>
     <section className="panel"><Singer unit={unit} labels={labels} current={singer} change={singer=>update({...game,singer})}/></section>

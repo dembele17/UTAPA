@@ -154,7 +154,7 @@ function validateStore(data: unknown): Store {
         || game.candidates.some(id => !members.includes(id))
         || (['roles','vote','runoff'].includes(game.phase) && game.cursor >= members.length)
         || !distinct(game.config.metrics) || game.ballots.length > 2) throw new Error('Invalid wolf state');
-      if (game.phase==='runoff') validateRunoff(game);
+      if (game.phase==='vote' || game.phase==='runoff') validateBallots(game);
     } else {
       if (!Object.hasOwn(categories, game.roulette.category)
         || game.voters.some(id => !unitIds.includes(id))
@@ -174,12 +174,18 @@ function validateStore(data: unknown): Store {
   return store;
 }
 
-function validateRunoff(game: Wolf) {
-  const [first, runoff=[]] = game.ballots;
+function validateBallots(game: Wolf) {
+  const [first=[], runoff=[]] = game.ballots;
+  const initialVote = game.phase==='vote';
+  const firstCount = initialVote ? game.cursor : game.participants.length;
   const validVote = (vote:string | null, index:number, options:string[]) =>
     vote!==null && vote!==game.participants[index] && options.includes(vote);
-  if (!first || first.length!==game.participants.length
+  if (first.length!==firstCount
     || !first.every((vote,index)=>validVote(vote,index,game.participants))) throw new Error('Invalid first ballot');
+  if (initialVote) {
+    if (game.ballots.length!==(firstCount===0 ? 0 : 1)) throw new Error('Invalid first ballot rounds');
+    return;
+  }
   const leaders = voteLeaders(first);
   const candidates = new Set(game.candidates);
   if (leaders.length<2 || candidates.size!==game.candidates.length || leaders.length!==candidates.size
